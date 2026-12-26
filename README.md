@@ -83,8 +83,15 @@ npm run dev            # http://localhost:8080
 ```sh
 npm test          # 決定的テストのみ。LLM は呼ばず数百msで終わる(CIが常時回す)
 npm run typecheck # tsc --noEmit -p tsconfig.test.json
+npm run eval:stt -- 正解.txt 現行.md 修正後.md  # 同一音声の文字誤り率をローカル比較
 npm run eval:llm  # 用語抽出の精度をLLMで評価する(実API課金あり・オプトイン)
 ```
+
+文字起こしの評価には、同じ区間を人が書き起こした正解文と、ZIP を展開した
+`文字起こし.md` または本文だけの `.txt` を使います（UTF-8）。実データはリポジトリの
+外に置いてください。末尾のファイルを省くと単独採点になります。`cer` は文字誤り率
+（0.08 なら 8%）、`deltaCerPoints` は修正後から現行を引いた差で、負なら改善です。
+採点は API を呼ばず、本文を出力しません。詳しくは[評価手順](docs/wiki/termlens-testing.md#文字起こしの比較)を参照してください。
 
 用語抽出の精度評価は既定では実行されません。`npm test` の中で回すには `RUN_LLM_EVAL=1` を
 指定します。指標と評価ケースの詳細は `docs/wiki/termlens-testing.md` を参照してください。

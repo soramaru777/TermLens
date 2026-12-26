@@ -6,6 +6,8 @@ scope: shared
 sources:
   - README.md
   - public/capture-mode.js
+  - public/audio-processor.js
+  - tests/audio-resampling.test.ts
   - public/diagnostics.js
   - public/utterances.js
   - https://developers.deepgram.com/docs/diarization
@@ -18,7 +20,7 @@ sources:
   - tests/utterances.test.ts
 related: [[termlens-architecture]], [[termlens-term-extraction]], [[termlens-open-issues]], [[termlens-deployment]], [[termlens-testing]]
 confidence: high
-updated: 2026-09-09
+updated: 2026-12-26
 ---
 
 # TermLens STT パイプライン
@@ -62,6 +64,17 @@ updated: 2026-09-09
 > 設計パラメータ（`FIR_TAPS` / `CUTOFF_MARGIN` / `TARGET_SAMPLE_RATE`）も `lowpass.js` が
 > 唯一の定義箇所で、`audio-processor.js` / `app.js` / テストはすべてそこから import する。
 > **未検証: AudioWorklet 内の static import はブラウザ差があり、iPad Safari での実機確認は未実施。**
+
+### ブロック境界で読み取り位置を引き継ぐ
+
+48 kHz の入力を 16 kHz に変換するとき、128 サンプルのブロックでは最後に位置 126 を読み、
+次は 129 を読む。次ブロックの位置 1 に相当する。従来は 129 サンプルを消費済みとみなし、
+毎回 0 から再開していた。1 秒の入力で 16,125 サンプルが生成される原因だった。
+
+入力 1 サンプルを `targetRate` 単位として、出力ごとに `inputRate` ずつ進める。
+実際に取り除いた入力の長さだけを位相から引く。44.1 kHz でも端数を整数で保持できる。
+`tests/audio-resampling.test.ts` は 44.1 / 48 / 96 kHz で一括・128 固定・可変長に分けた
+結果を、未送信の端数を含めて PCM 単位で照合する。実声での精度は [[termlens-testing]] を参照。
 
 ## Deepgram の設定
 
