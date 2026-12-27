@@ -11,6 +11,7 @@
     "test": "tsx --test --import ./tests/helpers/openai-env.ts \"tests/**/*.test.ts\"",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "eval:llm": "tsx src/eval/run.ts",
+    "eval:stt": "tsx src/eval/run-stt.ts",
     "gen-icons": "node scripts/gen-icons.mjs"
   },
   "dependencies": {

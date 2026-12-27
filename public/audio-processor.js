@@ -31,14 +31,15 @@ class Pcm16Downsampler extends AudioWorkletProcessor {
     super();
     this.inputRate = options.processorOptions.inputSampleRate;
     this.targetRate = options.processorOptions.targetSampleRate;
-    this.ratio = this.inputRate / this.targetRate;
 
     const cutoff = (this.targetRate / 2) * CUTOFF_MARGIN;
     this.fir = designLowpass(FIR_TAPS, cutoff, this.inputRate);
     // 直前ブロックの末尾。ブロック境界で FIR が途切れると周期的なノイズになるため持ち越す
     this.firTail = new Float32Array(FIR_TAPS - 1);
 
-    this.readPos = 0; // 入力ストリーム上の小数読み取り位置(残余)
+    // 次の読み取り位置を入力 1 サンプル = targetRate 単位の整数で保持する。
+    // 44.1kHz でもブロックの切り方で小数の丸め誤差が変わらない。
+    this.readPhase = 0;
     this.residual = new Float32Array(0);
     this.out = new Int16Array(CHUNK_SAMPLES);
     this.outLen = 0;
@@ -143,10 +144,11 @@ class Pcm16Downsampler extends AudioWorkletProcessor {
     input.set(this.residual, 0);
     input.set(filtered, this.residual.length);
 
-    let pos = this.readPos;
-    while (pos + 1 < input.length) {
-      const i = Math.floor(pos);
-      const frac = pos - i;
+    let phase = this.readPhase;
+    const limit = (input.length - 1) * this.targetRate;
+    while (phase < limit) {
+      const i = Math.floor(phase / this.targetRate);
+      const frac = (phase - i * this.targetRate) / this.targetRate;
       const sample = input[i] * (1 - frac) + input[i + 1] * frac; // 線形補間
       const clamped = Math.max(-1, Math.min(1, sample));
       this.out[this.outLen++] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
@@ -157,13 +159,14 @@ class Pcm16Downsampler extends AudioWorkletProcessor {
         this.out = new Int16Array(CHUNK_SAMPLES);
         this.outLen = 0;
       }
-      pos += this.ratio;
+      phase += this.inputRate;
     }
 
-    // 未消費サンプルを残余として保持
-    const consumed = Math.floor(pos);
+    // 実在する入力だけを消費する。48kHz の 128 サンプルを 3 ごとに読むと
+    // 次は 129。次ブロックの先頭から 1 サンプル進む分も位相に残す。
+    const consumed = Math.min(input.length, Math.floor(phase / this.targetRate));
     this.residual = input.slice(consumed);
-    this.readPos = pos - consumed;
+    this.readPhase = phase - consumed * this.targetRate;
     return true;
   }
 }

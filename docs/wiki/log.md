@@ -157,3 +157,5 @@ UX の好みではなく空画面の防止で、`visibleCardIds()` は必須だ�
 2026-09-23 simplify — #65 の simplify（再利用・簡素化・効率・altitude）で直した点: `sanitizeExportName()` の末尾除去の重複と到達しない `.`/`..` 条件を削除、バイト上限を 1 パスの累積に、`TextEncoder` をモジュール共通の 1 つに、未保存判定も `canExport*()` を使う、`InvalidStateError` の扱いを `saveFile()` へ移動、テストの入力非破壊確認を `structuredClone` に。見送り: ローカル/セントラルヘッダの共通化（読みやすさ優先）、保存済みフラグ 2 つの統合（変更範囲が広い）。
 
 2026-11-09 update — 検証の `reason`（モデルの自由文）を本番ログへ出すのをやめた。本番ログに会話の文脈が残っていたため。`console.warn` は `term` と定型の内訳だけにし、`reason` は評価レポートで読む。あわせて `.gitignore` に `*.log` を追加。過去ログの保持期間と有無は未確認。更新: [[termlens-term-extraction]]、[[termlens-open-issues]]。
+
+2026-12-26 update — AudioWorklet の入力ブロックをまたぐ読み取り位置を修正。3 種類の入力レートで分割方法を変えて PCM の一致を検証する。正解文と出力の文字誤り率をローカルで比較する `eval:stt` を追加。実声での改善幅は未測定。更新: [[termlens-stt-pipeline]]、[[termlens-testing]]。
