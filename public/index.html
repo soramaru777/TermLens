@@ -19,12 +19,27 @@
     </header>
 
     <div class="home-body">
+      <!-- 前回セッションが localStorage に残っている場合だけ表示する(要件3) -->
+      <div id="restore-banner" class="restore-banner" hidden>
+        <p id="restore-info"></p>
+        <p class="hint">「開始」で新しい会議を始めると、この内容は破棄されます。</p>
+        <div class="restore-actions">
+          <button id="restore-btn" class="primary">復元する</button>
+          <button id="discard-btn" class="secondary">破棄する</button>
+        </div>
+      </div>
       <p class="sub">会議の会話をリアルタイムに文字起こしし、専門用語を自動解説します。</p>
       <button id="start-btn" class="primary">開始</button>
       <p id="home-error" class="error" hidden></p>
     </div>
 
     <footer class="home-footer">
+      <!-- 収音モードはホームに常時出す。設定画面を開かないと分からないと、
+           前回スピーカー収音で使った設定のまま対面会議を始めてしまう(#26) -->
+      <button id="capture-mode-row" class="row-link">
+        <span>収音モード</span>
+        <span class="row-value"><span id="capture-mode-current"></span> ›</span>
+      </button>
       <button id="glossary-row" class="row-link">
         <span>用語集</span>
         <span class="row-value"><span id="glossary-count">0語</span> ›</span>
@@ -49,6 +64,21 @@
       <textarea id="glossary" rows="10" placeholder="例)&#10;田中太郎&#10;Kubernetes&#10;RAG"></textarea>
       <p class="hint">参加者名・社名・専門用語を入れると、音声認識の段階で精度が上がります。</p>
 
+      <label for="capture-mode">収音モード</label>
+      <!-- 選択肢は capture-mode.js の CAPTURE_MODES から app.js が組み立てる
+           (ここに文言を書き写すと定義が2箇所になる) -->
+      <select id="capture-mode"></select>
+      <p id="capture-mode-hint" class="hint"></p>
+
+      <label for="expected-speakers">想定話者数</label>
+      <!-- 選択肢は speaker-stats.js の EXPECTED_SPEAKER_OPTIONS から app.js が組み立てる
+           (ここに文言を書き写すと定義が2箇所になる) -->
+      <select id="expected-speakers"></select>
+      <p class="hint">Deepgram に話者数を指定するものではありません。診断で実際に検出された話者数と比べるためだけに使います。</p>
+
+      <label class="checkbox-row"><input id="persist-toggle" type="checkbox"> 会議の内容をこの端末に保存する</label>
+      <p class="hint">音声は保存されません。保存から24時間で自動的に削除されます。</p>
+
       <button id="save-settings" class="primary">保存</button>
     </div>
   </section>
@@ -61,9 +91,17 @@
     </header>
     <!-- 停止するまで非表示。停止後にダウンロード手段を出す -->
     <div id="export-row" hidden>
-      <button id="dl-transcript" class="export-btn">⬇ 文字起こし.md</button>
-      <button id="dl-terms" class="export-btn">⬇ 用語カード.md</button>
+      <!-- 保存は名前を付けた ZIP 1つにまとめる(#65)。中身は <名前>/文字起こし.md・用語カード.md・
+           収音診断.md(診断は出せるときだけ)。名前は localStorage に残さない -->
+      <input id="export-name" type="text" maxlength="80" autocomplete="off"
+             placeholder="会議名（省略可）" aria-label="保存するファイル名">
+      <button id="dl-zip" class="export-btn">⬇ まとめて保存(.zip)</button>
     </div>
+    <!-- 収音診断(#26)。既定は畳んでおき、会議中の表示を邪魔しない -->
+    <details id="diag-panel" hidden>
+      <summary id="diag-summary">収音診断</summary>
+      <table id="diag-table"></table>
+    </details>
     <div id="transcript" aria-label="文字起こし">
       <div id="final-text"></div>
       <div id="interim-text"></div>

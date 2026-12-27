@@ -1,0 +1,213 @@
+[
+  {
+    "id": "k8s-katakana",
+    "transcript": "先週からクバネテスのポッドが頻繁に再起動していて、原因を調査しています。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["Kubernetes"],
+    "expectCorrection": { "クバネテス": "Kubernetes" },
+    "forbidTerms": ["キャバネット", "クーベルタン", "クバネテス"],
+    "allowLowConfidence": ["Pod", "ポッド", "メモリリーク", "再起動"],
+    "expectImportance": { "Kubernetes": "high" }
+  },
+  {
+    "id": "grafana-dedup",
+    "transcript": "メモリリークの可能性が高いので、グラファナのダッシュボードでメトリクスを監視しています。",
+    "glossary": [],
+    "shownTerms": ["Kubernetes", "Pod"],
+    "expectTerms": ["Grafana"],
+    "expectCorrection": { "グラファナ": "Grafana" },
+    "forbidTerms": ["グラハム", "グラフ", "Kubernetes", "Pod"],
+    "allowLowConfidence": ["メモリリーク", "メトリクス", "ダッシュボード", "オブザーバビリティ"]
+  },
+  {
+    "id": "rag-acronym",
+    "transcript": "新機能のラグの検索精度がまだ課題で、エンベディングのモデルを変えるか検討しています。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["RAG"],
+    "expectCorrection": { "ラグ": "RAG" },
+    "forbidTerms": ["ラグ", "Lag", "遅延"],
+    "allowLowConfidence": ["エンベディング", "Embedding", "埋め込み", "ベクトル検索"],
+    "expectImportance": { "RAG": "high" }
+  },
+  {
+    "id": "vector-db-vendors",
+    "transcript": "ベクトルデータベースはピネコーネの想定でしたが、コスト面でクドラントも比較しています。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["Pinecone", "Qdrant"],
+    "expectCorrection": { "ピネコーネ": "Pinecone", "クドラント": "Qdrant" },
+    "forbidTerms": ["ピネコーン", "クアドラント", "Quadrant", "象限"],
+    "allowLowConfidence": ["ベクトルデータベース", "ベクトルDB"]
+  },
+  {
+    "id": "oauth-pkce",
+    "transcript": "認証まわりはオーオースの認可コードフローにピーケーシーイーを組み合わせる方針です。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["OAuth", "PKCE"],
+    "expectCorrection": { "オーオース": "OAuth", "ピーケーシーイー": "PKCE" },
+    "forbidTerms": ["オース", "オーオーエス", "ピーケーシー"],
+    "allowLowConfidence": ["認可コードフロー", "OAuth 2.0", "認可コード"],
+    "expectImportance": { "PKCE": "high" }
+  },
+  {
+    "id": "nda-business",
+    "transcript": "契約面では、先方とエヌディーエーを締結してから詳細仕様を共有する流れになります。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["NDA"],
+    "expectCorrection": { "エヌディーエー": "NDA" },
+    "forbidTerms": ["エヌディーエー", "NBA", "エヌディー"],
+    "allowLowConfidence": ["秘密保持契約", "詳細仕様"]
+  },
+  {
+    "id": "jira-tool",
+    "transcript": "では次回までに、それぞれのタスクをジラに起票しておいてください。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["Jira"],
+    "expectCorrection": { "ジラ": "Jira" },
+    "forbidTerms": ["ジラフ", "Zilla", "ジラ"],
+    "allowLowConfidence": ["起票", "チケット"]
+  },
+  {
+    "id": "sre-glossary-boost",
+    "transcript": "エスアールイーチームの当番表を更新しました。オンコールの担当は来週から交代です。",
+    "glossary": ["SRE", "オンコール"],
+    "shownTerms": [],
+    "expectTerms": ["SRE"],
+    "expectCorrection": { "エスアールイー": "SRE" },
+    "forbidTerms": ["エスアールイー", "エスエルアイ", "SLI"],
+    "allowLowConfidence": ["オンコール", "当番表", "サイトリライアビリティエンジニアリング"]
+  },
+  {
+    "id": "ci-pipeline-mixed",
+    "transcript": "シーアイのパイプラインが不安定で、ビルドが時々こけます。あと来週の全社会議の資料もお願いします。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["CI"],
+    "expectCorrection": { "シーアイ": "CI" },
+    "forbidTerms": ["全社会議", "資料", "来週", "シーアイ"],
+    "allowLowConfidence": ["CI/CD", "パイプライン", "ビルド", "継続的インテグレーション"]
+  },
+  {
+    "id": "throttling-oncall",
+    "transcript": "監視のアラートはスロットリングを入れて、オンコール担当の負荷を下げたいですね。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["スロットリング"],
+    "expectCorrection": {},
+    "forbidTerms": ["スロットル", "負荷", "担当"],
+    "allowLowConfidence": ["オンコール", "アラート", "Throttling"]
+  },
+  {
+    "id": "plain-japanese-only",
+    "transcript": "では次回の打ち合わせは来週の水曜日の午後三時から、同じ会議室で行います。よろしくお願いします。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": [],
+    "expectCorrection": {},
+    "forbidTerms": ["会議室", "打ち合わせ", "水曜日", "午後三時", "次回"],
+    "allowLowConfidence": []
+  },
+  {
+    "id": "context-disambiguation",
+    "transcript": "イェーガーの画面で確認したところ、その区間だけ極端に時間がかかっていました。",
+    "context": "今のシステムはサービスが十数個に分かれていて、どこで時間がかかっているのか追いかけられていません。まずは呼び出しの流れを見える化するツールを入れようという話をしていました。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["Jaeger"],
+    "expectCorrection": { "イェーガー": "Jaeger" },
+    "forbidTerms": ["イェーガー", "イエーガー", "Yeager"],
+    "allowLowConfidence": ["分散トレーシング", "トレーシング", "マイクロサービス"]
+  },
+  {
+    "id": "context-no-recard",
+    "transcript": "では次にインフラの話です。テラフォームのコードを整理して、環境ごとの差分を減らしたいと考えています。",
+    "context": "デプロイの手順ですが、新しいバージョンはまず5パーセントの利用者にだけ出して様子を見ます。このカナリアリリースの段取りは前回の会議で決めたとおりです。ロールバックの判断は当番が行います。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["Terraform"],
+    "expectCorrection": { "テラフォーム": "Terraform" },
+    "forbidTerms": ["カナリアリリース", "ロールバック", "テラフォーム"],
+    "allowLowConfidence": ["IaC", "Infrastructure as Code", "インフラ"]
+  },
+  {
+    "id": "lookalike-ansible",
+    "transcript": "サーバーの構成管理はアンシブルのプレイブックにまとめて、手順書からは順次移していきます。",
+    "context": "手作業でサーバーを設定していると環境ごとに差が出るので、そろそろ自動化したいという話をしていました。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["Ansible"],
+    "expectCorrection": { "アンシブル": "Ansible" },
+    "forbidTerms": ["アンサンブル", "Ensemble", "アンサンブル学習", "アンシブル"],
+    "allowLowConfidence": ["Playbook", "プレイブック", "構成管理", "IaC"]
+  },
+  {
+    "id": "lookalike-confluence",
+    "transcript": "議事録はコンフルエンスのスペースにまとめて、決定事項だけ別ページに切り出しましょう。",
+    "context": "ドキュメントの置き場所が人によってばらばらで、あとから探せないという声が出ていました。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["Confluence"],
+    "expectCorrection": { "コンフルエンス": "Confluence" },
+    "forbidTerms": ["Confluent", "コンフルエント", "Apache Kafka", "コンフルエンス"],
+    "allowLowConfidence": ["Atlassian", "スペース", "議事録"]
+  },
+  {
+    "id": "unresolved-garbled-product",
+    "transcript": "監視のダッシュボードは、ええと、グラファトスに集約する方向で検討しています。",
+    "context": "サーバーの状態を見るツールがチームごとにばらばらで、まとめたいという話をしていました。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": [],
+    "expectCorrection": {},
+    "forbidTerms": ["Grafana", "グラファナ", "Graphite", "グラファイト", "Kibana"],
+    "expectUnresolved": ["グラファトス"],
+    "allowLowConfidence": ["グラファトス", "ダッシュボード", "監視"]
+  },
+  {
+    "id": "unresolved-lookalike-noise",
+    "transcript": "次の開発サイクルでは、ケルベロッサの導入も検討したいと思います。",
+    "context": "来期にやることを一つずつ棚卸ししていました。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": [],
+    "expectCorrection": {},
+    "forbidTerms": ["Kerberos", "ケルベロス", "Cerberus"],
+    "expectUnresolved": ["ケルベロッサ"],
+    "allowLowConfidence": ["ケルベロッサ", "開発サイクル", "スプリント"]
+  },
+  {
+    "id": "rematch-garbled-then-clear",
+    "transcript": "検索の基盤ですが、いらすちっくさぁちの設定を見直したいところです。運用チームは Elasticsearch のインデックス設計から確認したいと言っていました。",
+    "context": "ログの量が増えて検索が遅くなってきた、という話をしていました。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["Elasticsearch"],
+    "expectCorrection": {},
+    "forbidTerms": [],
+    "expectUnresolved": [],
+    "expectRematch": [{ "from": "いらすちっくさぁち", "to": "Elasticsearch" }],
+    "allowLowConfidence": ["いらすちっくさぁち", "インデックス", "全文検索", "検索基盤"]
+  },
+  {
+    "id": "importance-plain-but-central",
+    "transcript": "今回の議論の中心は運用引き継ぎです。担当交代のあいだ、オンコールのローテーションをどう埋めるかを決めます。あわせて、進捗管理の週次ミーティングは来週から時間を変更します。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectTerms": ["オンコール"],
+    "allowLowConfidence": ["運用引き継ぎ", "ローテーション", "週次ミーティング", "進捗管理", "担当交代"],
+    "expectImportance": { "オンコール": "high" }
+  },
+  {
+    "id": "importance-rare-but-aside",
+    "transcript": "本題はリリース判定の基準です。ところで先ほど話に出たクバネテスの件は、別のチームが見ているので今日は扱いません。まずは判定基準の合意を取りましょう。",
+    "glossary": [],
+    "shownTerms": [],
+    "expectCorrection": { "クバネテス": "Kubernetes" },
+    "allowLowConfidence": ["Kubernetes", "リリース判定", "判定基準"]
+  }
+]

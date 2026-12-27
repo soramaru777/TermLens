@@ -29,10 +29,10 @@ localhost は secure context 扱いのため、**マイクテストに HTTPS は
 
 | 変数 | 必須 | 説明 |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | ✅ | 用語抽出・web 検索要約 |
+| `OPENAI_API_KEY` | ✅ | 用語抽出・web 検索要約 |
 | `DEEPGRAM_API_KEY` | `deepgram` 時 | ストリーミング音声認識 |
 | `STT_PROVIDER` | — | `deepgram` / `mock`（既定）。mock はキー・マイク不要 |
-| `ANTHROPIC_MODEL` | — | 既定 `claude-sonnet-5`。opus / haiku に切替可 |
+| `LLM_MODEL` | — | 既定 `gpt-5.6-luna`。`gpt-5.6-terra` / `gpt-5.6-sol` に切替可 |
 | `DEEPGRAM_MODEL` | — | 既定 `nova-3`（keyterm 方式）。`nova-2` は keywords 方式 |
 | `AUTH_TOKEN` | 公開時 | 共有アクセストークン。未設定なら認証なし（ローカル開発用） |
 | `PORT` | — | 既定 8080 |
@@ -70,7 +70,7 @@ build ジョブで先に `tsc` を通すのは、型エラーをリモートビ�
 
 ```sh
 flyctl apps create termlens-tatsu
-flyctl secrets set ANTHROPIC_API_KEY=... DEEPGRAM_API_KEY=... AUTH_TOKEN=... --stage
+flyctl secrets set OPENAI_API_KEY=... DEEPGRAM_API_KEY=... AUTH_TOKEN=... --stage
 flyctl deploy --remote-only
 ```
 
@@ -87,7 +87,7 @@ flyctl deploy --remote-only
 | 対象 | 内容 |
 |---|---|
 | `.dockerignore` | **必須。** 無いと `.env`（APIキー平文）と `node_modules` がリモートビルダーへ送信される |
-| `fly.toml` の `ANTHROPIC_MODEL` | `.env` と食い違うと本番だけ別モデルで動く。実際に `opus-4-8` と `sonnet-5` で不一致していた |
+| `fly.toml` の `LLM_MODEL` | `.env` と食い違うと本番だけ別モデルで動く。過去に `opus-4-8` と `sonnet-5` で不一致していた |
 | `AUTH_TOKEN` | deploy **前**に投入する。未設定だと `config.ts` が認証を自動的に無効化する（警告ログのみ） |
 | `[[http_service.checks]]` | 明示しないとヘルスチェックが設定されない（`/healthz`、interval 30s） |
 
@@ -99,8 +99,33 @@ flyctl deploy --remote-only
 状態をメモリに持つ設計のため 2 台構成に恩恵がない。セッションを保持しているマシンが落ちたら
 もう 1 台があっても引き継げないため（[[termlens-open-issues]] の弱点4）。
 
-`fly machines list` で `stopped` / `CHECKS 0/1` と出るのは `auto_stop_machines = "stop"` による
-正常なアイドル停止。接続中の WebSocket があれば停止しない。
+`fly machines list` で `suspended` / `CHECKS 0/1` と出るのは `auto_stop_machines` による
+正常なアイドル休止。接続中の WebSocket があれば休止しない。
+
+### アイドル復帰は "suspend" を使う
+
+初回アクセスの待ち時間を実測して比較した（2026-08-19、nrt、shared-cpu-1x 512MB）。
+
+| 状態 | 初バイトまで |
+|---|---|
+| 起動中 | 0.03 秒 |
+| `stop` からの起動 | **7.2 秒** |
+| `suspend` からの復帰 | **0.39 秒** |
+
+**停止中の課金は `stop` と `suspend` で同じ**（rootfs の $0.15/GB/月 のみ。CPU と RAM は
+どちらの状態でも課金されない）。つまり追加費用なしで初回表示が約 18 倍速くなるため、
+`suspend` を選ばない理由が無い。
+
+注意点:
+
+- **デプロイ直後の初回アクセスは従来どおり起動待ち**になる。新しいマシンには保存された
+  メモリが無いため
+- suspend が常に成功するとは限らず、その場合は従来どおりの停止・起動になる
+- 復帰後の Node プロセスは休止前の状態を引き継ぐ。HTTP の keep-alive 接続が切れている
+  可能性があり、復帰直後の 1 回目の API 呼び出しが失敗しうる。抽出は一時エラーとして
+  再試行するので実害は出ない想定だが、頭に入れておくこと
+- 常時 0.03 秒にしたい場合は `min_machines_running = 1` にできるが、こちらは CPU と RAM が
+  常時課金される
 
 ### 運用上の罠: トライアルの 5 分制限
 
@@ -115,7 +140,7 @@ flyctl deploy --remote-only
 | 項目 | 結果 |
 |---|---|
 | `/healthz` | 200（東京から 48ms） |
-| `/api/info` | `deepgram` / `claude-sonnet-5` / `authRequired: true` |
+| `/api/info` | `deepgram` / `gpt-5.6-luna` / `authRequired: true` |
 | WS トークンなし / 誤トークン | 401 拒否 |
 | WS 正トークン | 接続成功 |
 

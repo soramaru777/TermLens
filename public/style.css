@@ -2,6 +2,9 @@
   --accent: #0e7a6f;
   --bg: #f6f5f2;
   --card-bg: #ffffff;
+  /* 特定できなかったカード(#24)の下地。--card-bg より一段沈ませる。
+     color-mix() を使わないのは iPad Safari での対応が古い端末で読めないため */
+  --card-muted-bg: #f1f0ec;
   --text: #22302e;
   --muted: #7a8683;
   --warn: #b3661b;
@@ -104,6 +107,29 @@ button.primary:disabled { opacity: 0.5; }
 }
 .row-value { color: var(--muted); }
 
+/* ---- セッション復元の案内 ---- */
+.restore-banner {
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: #eef3f1;
+}
+.restore-banner p { margin: 0 0 10px; font-size: 0.88rem; color: var(--text); }
+.restore-actions { display: flex; gap: 8px; }
+.restore-actions .primary { margin-top: 0; flex: 1; font-size: 0.95rem; padding: 12px; }
+.restore-actions .secondary {
+  flex: 1;
+  font-size: 0.95rem;
+  padding: 12px;
+  border: 1px solid #cfd6d4;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+}
+
 /* ---- 設定画面 ---- */
 .settings-body {
   flex: 1;
@@ -112,17 +138,28 @@ button.primary:disabled { opacity: 0.5; }
   gap: 4px;
 }
 .settings-body label { font-size: 0.85rem; font-weight: 600; margin-top: 16px; }
-.settings-body input, .settings-body textarea {
+.settings-body input, .settings-body textarea, .settings-body select {
   font-size: 1rem;
   padding: 10px;
   border: 1px solid #cfd6d4;
   border-radius: 8px;
   background: #fff;
   font-family: inherit;
+  /* select は既定色が端末依存。input と揃える */
+  color: var(--text);
   width: 100%;
 }
 .settings-body textarea { resize: vertical; }
 .settings-body .primary { margin-top: 24px; }
+/* チェックボックスは input 共通ルール(width:100%)の対象外にする */
+.settings-body .checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.settings-body .checkbox-row input { width: auto; }
 
 /* ---- 本番画面 ---- */
 #live {
@@ -152,6 +189,7 @@ button.primary:disabled { opacity: 0.5; }
 /* 停止後のダウンロード行 */
 #export-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 8px 14px;
   background: #eef3f1;
@@ -169,11 +207,37 @@ button.primary:disabled { opacity: 0.5; }
   font-weight: 600;
   cursor: pointer;
 }
+#export-name {
+  flex-basis: 100%;
+  padding: 9px 10px;
+  border: 1px solid #cfd6d4;
+  border-radius: 8px;
+  background: #fff;
+  font-family: inherit;
+  /* 16px 未満だと iOS Safari がフォーカス時に画面を拡大する */
+  font-size: 16px;
+}
 .export-btn:disabled {
   border-color: #cfd6d4;
   color: var(--muted);
   cursor: default;
 }
+/* 収音診断パネル(#26)。既定は畳んであり、開くと表を出す */
+#diag-panel {
+  padding: 6px 14px 8px;
+  background: #eef3f1;
+  border-bottom: 1px solid #dfe4e2;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+#diag-panel summary { cursor: pointer; font-weight: 600; }
+#diag-table {
+  margin-top: 6px;
+  border-collapse: collapse;
+  width: 100%;
+}
+#diag-table td { padding: 2px 6px 2px 0; vertical-align: top; }
+#diag-table td:last-child { color: var(--text); font-variant-numeric: tabular-nums; }
 #transcript {
   flex: 0 0 32%;
   overflow-y: auto;
@@ -185,6 +249,13 @@ button.primary:disabled { opacity: 0.5; }
 }
 #interim-text { color: var(--muted); }
 .utterance { margin-bottom: 10px; }
+/* 再接続の区切り。話者番号が振り直しであることを示す注記なので、通常の発言と混同しないよう控えめに */
+.reconnect-marker {
+  margin: 4px 0 10px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-align: center;
+}
 .speaker-chip {
   display: inline-block;
   font-size: 0.72rem;
@@ -201,6 +272,10 @@ button.primary:disabled { opacity: 0.5; }
 .sp-3 { background: #8a4f9e; }
 .sp-4 { background: #2f7fb0; }
 .sp-5 { background: #a5405e; }
+/* 統合先を決められなかった minor speaker(#50)。**話者色とは別の中立色**にする。
+   sp-0〜sp-5 のどれかを流用すると「その番号の話者」に見え、隠したはずの追加話者が
+   別人として復活する。彩度の無いグレーで「誰か決められなかった」ことを示す */
+.speaker-chip-unresolved { background: #6b7280; }
 #transcript .hl {
   color: #e07000;
   font-weight: 700;
@@ -212,6 +287,14 @@ button.primary:disabled { opacity: 0.5; }
 @keyframes cardflash {
   0% { background: #ffe3c2; box-shadow: 0 0 0 2px #e07000; }
   100% { background: var(--card-bg); box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+}
+/* unresolved は下地が違うので、flash の終端(--card-bg)で塗り潰さない(#24)。
+   文字起こしの語をタップして飛んだ直後が最も見られるタイミングなので、そこで
+   通常カードと同じ見た目になると「特定できなかった」ことが伝わらない。 */
+.card.unresolved.flash { animation-name: cardflash-muted; }
+@keyframes cardflash-muted {
+  0% { background: #ffe3c2; box-shadow: 0 0 0 2px #e07000; }
+  100% { background: var(--card-muted-bg); box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
 }
 /* 用語カードの表示切り替えバー(縦積みレイアウトのみ) */
 #card-nav {
@@ -243,10 +326,64 @@ button.primary:disabled { opacity: 0.5; }
   cursor: default;
 }
 /* 縦積み(スマホ)では最新または固定した1枚だけを出す。
-   横並びでは全カードが並ぶので、この制限も #card-nav も無効にする。 */
+   横並びでは全カードが並ぶので、この制限も #card-nav も無効にする。
+   .error-banner は .card クラスを持たないため、この制限を受けずに常に表示される。 */
 @media (max-width: 899px) {
   #cards .card { display: none; }
   #cards .card.active { display: block; }
+}
+/* 「その他の用語」の折りたたみ(#44)。
+   #cards は flex column なので、DOM を動かさずに order だけで下部へ寄せられる
+   (別コンテナへ移すと cardsEl.children を走査している findCardEl / setActiveCard /
+   mergeRenamedCard が引けなくなり、card_update が静かに届かなくなる)。 */
+.card.low { order: 2; }
+.low-toggle {
+  order: 1;
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 1px solid #cfd6d4;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-family: inherit;
+  cursor: pointer;
+}
+/* **詳細度は意図して #cards と :not() で稼いでいる。**
+   縦積みの `#cards .card.active { display: block }` は (1,2,0)。ここが (0,2,0) だと
+   低優先度カードが active のときだけ折りたたみをすり抜ける。
+   `:not()` の詳細度は引数（.show-low = クラス1つ）を数えるので、この規則は (1,3,0) になり
+   横並び・縦積みの両方で確実に勝つ。 */
+#cards:not(.show-low) .card.low { display: none; }
+/* 恒久エラー通知(例: LLMのクレジット残高切れ)。#cards の先頭に固定し、
+   status メッセージによる上書きやスクロールで隠れないようにする(#cards 自身が
+   スクロールコンテナなので sticky の基準はここになる)。 */
+.error-banner {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: #fdf1e2;
+  border: 1px solid var(--warn);
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: var(--warn);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+.error-banner-text { flex: 1; }
+.error-banner-close {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--warn);
+  font-size: 1.2rem;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
 }
 #cards {
   flex: 1;
@@ -279,6 +416,25 @@ button.primary:disabled { opacity: 0.5; }
   margin-left: 6px;
   vertical-align: middle;
 }
+/* unresolved(#24): 用語を特定できなかったカード。
+   「もしかして?」(--warn) より一段弱い muted 系で、**通常カードと取り違えられないが
+   警告として目を引きすぎない**ところに置く。見出しは推定した用語ではなく、音声認識が
+   聞き取った表記そのもの。 */
+.card.unresolved {
+  border-left: 3px solid var(--muted);
+  background: var(--card-muted-bg);
+}
+.card.unresolved .term { color: var(--muted); font-weight: 600; }
+.card .unknown {
+  display: inline-block;
+  color: var(--muted);
+  border: 1px dashed var(--muted);
+  border-radius: 6px;
+  font-size: 0.72rem;
+  padding: 1px 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
 .card .corrected { color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
 .card .desc { margin-top: 6px; font-size: 0.92rem; line-height: 1.6; }
 .card .links { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
@@ -297,7 +453,7 @@ button.primary:disabled { opacity: 0.5; }
 /* --live-chrome はヘッダ(+停止後のダウンロード行)の実測値。app.js が更新する */
 @media (min-width: 900px) {
   #live { flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
-  #live header, #export-row { flex-basis: 100%; }
+  #live header, #export-row, #diag-panel { flex-basis: 100%; }
   #card-nav { display: none; }
   #transcript { flex: 1 1 50%; height: calc(100dvh - var(--live-chrome, 52px)); border-bottom: none; border-right: 1px solid #e2e5e3; }
   #cards { flex: 1 1 50%; height: calc(100dvh - var(--live-chrome, 52px)); }

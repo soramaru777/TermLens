@@ -22,7 +22,9 @@
 - **用語ハイライト** — カード化された用語は会話ログ内でオレンジ太字になり、タップすると該当カードを表示
 - **スマホでは1枚表示** — 画面が狭いときはカードを最新1枚だけ表示。会話中の用語をタップするとその語に固定し、「最新」ボタンで追従に戻る。横向きの広い画面では従来どおり一覧表示
 - **用語集ブースト** — 会議前に入力した用語集(参加者名・社名・専門用語)をSTTのkeyterm promptingに渡し、認識精度を底上げ
-- **Markdownエクスポート** — 停止後に文字起こしと用語カードをそれぞれ `.md` でダウンロード。文字起こしは話者ごとの段落+会議開始からの経過時間、用語カードは解説と関連リンクを登場順に出力
+- **ZIPエクスポート** — 停止後に名前を付けて、文字起こし・用語カード・収音診断の `.md` を1つの ZIP にまとめて保存。文字起こしは話者ごとの段落+会議開始からの経過時間、用語カードは解説と関連リンクを登場順に出力
+- **自動再接続** — 回線が切れても指数バックオフ(1/2/4/8/16秒)で再接続し、会議を続行。再接続すると話者ラベルが振り直されるため、文字起こしとエクスポートに区切りを入れる
+- **セッション復元** — 文字起こしと用語カードをこの端末に保存し、リロードやタブ破棄のあとでも復元してダウンロードできる。音声は保存しない。24時間で自動削除。設定でOFFにできる
 - **PWA** — ホーム画面に追加してアプリのように起動。画面ロック防止(Wake Lock)対応
 
 ## アーキテクチャ
@@ -50,7 +52,7 @@
 |---|---|
 | サーバー | Node.js 22 / TypeScript / Fastify / ws |
 | STT | Deepgram Nova-3 (streaming, 日本語, diarization, keyterm) — アダプタ切替式 |
-| LLM | Anthropic Claude (既定: `claude-sonnet-5`) — 構造化出力 + web search tool |
+| LLM | OpenAI GPT-5.6 Luna (既定: `gpt-5.6-luna`) — 構造化出力 + web search tool |
 | フロント | フレームワークなしの素のHTML/JS/CSS (ビルド不要) |
 | デプロイ | Docker + Fly.io (`fly.toml` 同梱) |
 
@@ -67,13 +69,40 @@ npm run dev            # http://localhost:8080
 
 | 変数 | 必須 | 説明 |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | ✅ | 用語抽出・web検索要約に使用 |
+| `OPENAI_API_KEY` | ✅ | 用語抽出・web検索要約に使用 |
 | `DEEPGRAM_API_KEY` | `deepgram`時 | ストリーミング音声認識に使用 |
 | `STT_PROVIDER` | — | `deepgram` / `mock`(既定)。mockはキー・マイク不要のダミー会議再生 |
-| `ANTHROPIC_MODEL` | — | 既定 `claude-sonnet-5`。`claude-opus-4-8`(高精度) / `claude-haiku-4-5`(安価)に切替可 |
+| `LLM_MODEL` | — | 既定 `gpt-5.6-luna`(安価・高速)。`gpt-5.6-terra` / `gpt-5.6-sol` に切替可 |
 | `DEEPGRAM_MODEL` | — | 既定 `nova-3`(keyterm方式)。`nova-2`(keywords方式)に切替可 |
+| `MAX_WEB_SEARCHES` | — | 1カードの検証で許す web 検索の回数。既定 5、`0` で上限なし(計測用) |
 | `AUTH_TOKEN` | 公開時 | 共有アクセストークン。未設定なら認証なし(ローカル開発用) |
 | `PORT` | — | 既定 8080 |
+
+### テスト
+
+```sh
+npm test          # 決定的テストのみ。LLM は呼ばず数百msで終わる(CIが常時回す)
+npm run typecheck # tsc --noEmit -p tsconfig.test.json
+npm run eval:stt -- 正解.txt 現行.md 修正後.md  # 同一音声の文字誤り率をローカル比較
+npm run eval:llm  # 用語抽出の精度をLLMで評価する(実API課金あり・オプトイン)
+```
+
+文字起こしの評価には、同じ区間を人が書き起こした正解文と、ZIP を展開した
+`文字起こし.md` または本文だけの `.txt` を使います（UTF-8）。実データはリポジトリの
+外に置いてください。末尾のファイルを省くと単独採点になります。`cer` は文字誤り率
+（0.08 なら 8%）、`deltaCerPoints` は修正後から現行を引いた差で、負なら改善です。
+採点は API を呼ばず、本文を出力しません。詳しくは[評価手順](docs/wiki/termlens-testing.md#文字起こしの比較)を参照してください。
+
+用語抽出の精度評価は既定では実行されません。`npm test` の中で回すには `RUN_LLM_EVAL=1` を
+指定します。指標と評価ケースの詳細は `docs/wiki/termlens-testing.md` を参照してください。
+
+> `tsconfig.json` に `tests/` を足さないでください。`rootDir` が繰り上がって出力が
+> `dist/src/server.js` にずれ、`npm start` と Dockerfile が壊れます。型チェックは
+> 専用の `tsconfig.test.json` で行います。
+>
+> `tsconfig.json` の `exclude` にある `src/eval` も外さないでください。外すと
+> `dist/eval/` が生成され、評価ハーネスが本番イメージに同梱されます。`src/eval` の
+> 型チェックは `tsconfig.test.json`（`"exclude": []`）が担当します。
 
 ### 開発のヒント
 
@@ -97,7 +126,7 @@ npm run dev            # http://localhost:8080
 
 ```sh
 fly apps create <app-name>          # アプリ名は Fly 全体でユニーク
-fly secrets set ANTHROPIC_API_KEY=... DEEPGRAM_API_KEY=... AUTH_TOKEN=... --stage
+fly secrets set OPENAI_API_KEY=... DEEPGRAM_API_KEY=... AUTH_TOKEN=... --stage
 fly deploy --remote-only            # リモートビルドのためローカルDockerは不要
 ```
 
@@ -118,12 +147,14 @@ fly deploy --remote-only            # リモートビルドのためローカル
 
 - WebSocket認証トークンはURLクエリではなく `Sec-WebSocket-Protocol` ヘッダで送信(ログ・履歴への漏えい防止)
 - APIキーは `.env`(git対象外)で管理。カード描画はDOM API(`textContent`)ベースでXSS対策済み
+- 用語カードの関連リンクは `http(s)` のスキームのみ採用。サーバー側とクライアント側の両方で検証する
+- セッション復元で端末に保存するのは文字起こしと用語カードのテキストのみ。音声とアクセストークンは保存しない。24時間で自動削除され、設定でOFFにできる
 
 ## ライセンス
 
 MIT License([LICENSE](LICENSE))。フォークして自由に使ってください。
 
-ただし**ライセンスが許諾するのはこのリポジトリのコードのみ**です。Deepgram と Anthropic は
+ただし**ライセンスが許諾するのはこのリポジトリのコードのみ**です。Deepgram と OpenAI は
 外部サービスであり、利用には各自でアカウントとAPIキーを取得し、それぞれの利用規約に同意する
 必要があります。
 
