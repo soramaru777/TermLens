@@ -1,19 +1,21 @@
 import { config as loadEnv } from "dotenv";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { STT_PROVIDER_LABELS, parseSttProviders, type SttProviderId } from "./stt/providers.js";
 
 // カレントディレクトリに依存せず、常にプロジェクトルートの .env を読む
 loadEnv({
   path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.env"),
 });
 
-const sttProvider = process.env.STT_PROVIDER ?? "mock";
-if (sttProvider !== "mock" && sttProvider !== "deepgram") {
-  throw new Error(`STT_PROVIDER must be "mock" or "deepgram", got: ${sttProvider}`);
-}
-if (sttProvider === "deepgram" && !process.env.DEEPGRAM_API_KEY) {
-  throw new Error("STT_PROVIDER=deepgram requires DEEPGRAM_API_KEY");
-}
+const stt = parseSttProviders(process.env);
+const deepgramModel = process.env.DEEPGRAM_MODEL ?? "nova-3";
+/** 診断に出す「設定上のモデル」。mock にモデルは無いので名前をそのまま入れる */
+const STT_MODELS: Record<SttProviderId, string> = {
+  mock: "mock",
+  deepgram: deepgramModel,
+  soniox: "",
+};
 
 /**
  * 整数の env ノブを読む。**検証をここに一本化する** — 素の `Number()` だと小数や負値が
@@ -64,9 +66,16 @@ function nonNegativeIntEnv(name: string, fallback: number): number {
 export const config = {
   port: Number(process.env.PORT ?? 8080),
   authToken: process.env.AUTH_TOKEN ?? "",
-  sttProvider: sttProvider as "mock" | "deepgram",
+  /** 既定のエンジン。会議ごとの選択が無ければこれを使う */
+  sttProvider: stt.defaultId,
+  /** 会議の開始前に選べるエンジン(#71)。必ず `sttProvider` を含む */
+  sttProviders: stt.enabled.map((id) => ({
+    id,
+    label: STT_PROVIDER_LABELS[id],
+    model: STT_MODELS[id],
+  })),
   deepgramApiKey: process.env.DEEPGRAM_API_KEY ?? "",
-  deepgramModel: process.env.DEEPGRAM_MODEL ?? "nova-3",
+  deepgramModel,
   // 用語抽出・清書に使う LLM。OpenAI の Chat Completions / Responses API を叩く
   llmModel: process.env.LLM_MODEL ?? "gpt-5.6-luna",
   // 1カードの検証で許す web 検索の回数(#25)。0 以下なら上限なし。

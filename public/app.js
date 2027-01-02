@@ -29,6 +29,13 @@ import {
   captureModeLabel,
   normalizeCaptureMode,
 } from "./capture-mode.js";
+// 音声認識エンジンの選択肢と表示名は stt-provider.js が定義箇所(#71)
+import {
+  normalizeSttEngine,
+  resolveSttProvider,
+  sttProviderHint,
+  sttProviderOptions,
+} from "./stt-provider.js";
 // 発話グループの組み立て(話者 jitter の補正 + minor island の補正 + 中立化 + 同一話者の結合)は
 // utterances.js が唯一の定義箇所(#36 / #48 / #50)。ここでまとめ直すと、画面と Markdown
 // エクスポートで補正結果が食い違う。
@@ -63,6 +70,7 @@ import {
   mergeAudioStats,
   pickTrackSettings,
   speakerDiagRows,
+  sttEngineRows,
   textIntegrityRows,
   trackSettingRows,
 } from "./diagnostics.js";
@@ -102,6 +110,10 @@ const captureModeSelect = $("capture-mode");
 const captureModeHintEl = $("capture-mode-hint");
 const captureModeRow = $("capture-mode-row");
 const captureModeCurrent = $("capture-mode-current");
+const sttProviderSelect = $("stt-provider");
+const sttProviderHintEl = $("stt-provider-hint");
+const sttProviderRow = $("stt-provider-row");
+const sttProviderCurrent = $("stt-provider-current");
 const expectedSpeakersSelect = $("expected-speakers");
 const diagPanel = $("diag-panel");
 const diagTable = $("diag-table");
@@ -141,6 +153,18 @@ let diag = null;
  */
 let sttInfo = null;
 /**
+ * この会議で使うエンジンの id(#71)。**開始時に1回だけ決め、再接続でも同じ値を送る。**
+ * 接続のたびに設定を読み直すと、別タブで設定を変えただけで、会議の途中から
+ * 別の会社へ音声が流れる。
+ */
+let activeSttProvider = null;
+/**
+ * サーバーが実際に使っているエンジン `{ id, label, model }`(#71)。`ready` で届く。
+ * 診断の表示名に使う。`sttInfo` と違いセッションの保存データにも入れる —
+ * どのエンジンで録ったか分からない診断は、エンジンの比較に使えない。
+ */
+let sttEngine = null;
+/**
  * STT テキスト完全性の累計(#52)。`ServerMessage.text_integrity` の中身をそのまま持つ。
  *
  * 累計が届くので**上書きでよい**(差分を積まない)。
@@ -156,10 +180,12 @@ let stopping = false; // 停止操作によるクローズか(意図しない切
 const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000];
 let reconnectAttempt = 0; // これまでの試行回数(0=再接続していない)
 let reconnectTimer = null; // 待機中の setTimeout。停止操作でキャンセルするため保持する
-// ready を一度でも受け取ったか。サーバーが ready を返した時点でトークンは受理済みなので、
-// 認証失敗と回線断を切り分ける材料になる(文字起こしの有無で判定すると、
-// 無音のまま回線が切れた場合に「トークンを確認してください」と誤表示していた)
+// ready を一度でも受け取ったか(＝会議が始まっていて、保存できる内容がありうるか)
 let everReady = false;
+// 接続が一度でも開いたか(#71)。**トークンが不正ならサーバーは開く前に 401 で拒む**ので、
+// 認証失敗の判定にはこちらを使う。STT の開始に失敗した後の回線断では everReady も
+// 偽のままなので、そちらで判定すると「トークンを確認してください」と誤って表示する
+let everOpened = false;
 // 接続がこの時間だけ維持できたら「復帰した」とみなして再接続の試行回数を戻す
 const STABLE_MS = 30_000;
 let stableTimer = null;
@@ -185,6 +211,9 @@ const getCaptureMode = () => normalizeCaptureMode(localStorage.getItem("termlens
 // 集めるという #46 の目的には合う。
 const getExpectedSpeakers = () =>
   normalizeExpectedSpeakers(localStorage.getItem("termlens.expectedSpeakers"));
+// 保存値がサーバーの選択肢に無ければ、サーバーの既定に倒す。`/api/info` を取得するまでは null
+const getSttProvider = () =>
+  resolveSttProvider(localStorage.getItem("termlens.sttProvider"), serverInfo);
 
 function refreshGlossaryCount() {
   glossaryCount.textContent = `${getGlossary().length}語`;
@@ -228,18 +257,55 @@ for (const opt of EXPECTED_SPEAKER_OPTIONS) {
 
 // ---- サーバー情報 ----
 let serverInfo = null;
+
+// ---- 音声認識エンジン(#71) ----
+/** 設定画面の説明文を選択中のエンジンに合わせる */
+function syncSttProviderHint() {
+  sttProviderHintEl.textContent = sttProviderHint(
+    resolveSttProvider(sttProviderSelect.value, serverInfo),
+  );
+}
+sttProviderSelect.addEventListener("change", () => syncSttProviderHint());
+
+// ホーム画面に送信先を常時出す(収音モードと同じ理由)
+function refreshSttProvider() {
+  const provider = getSttProvider();
+  if (provider) sttProviderCurrent.textContent = provider.label;
+}
+
 fetch("/api/info")
-  .then((r) => r.json())
+  .then((r) => {
+    if (!r.ok) throw new Error(`status ${r.status}`);
+    return r.json();
+  })
   .then((info) => {
+    const options = sttProviderOptions(info);
+    if (options.length === 0) throw new Error("no stt providers");
     serverInfo = info;
-    homeInfo.textContent = `STT: ${info.sttProvider} / モデル: ${info.model} / 認証: ${info.authRequired ? "あり" : "なし"}`;
+    for (const { id, label } of options) {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = label;
+      sttProviderSelect.append(option);
+    }
+    // 取得を待つ間に設定画面を開いていると、選択欄が空のまま保存されてしまう
+    sttProviderSelect.value = getSttProvider().id;
+    syncSttProviderHint();
+    refreshSttProvider();
+    startBtn.disabled = false;
+    homeInfo.textContent = `用語解説モデル: ${info.model} / 認証: ${info.authRequired ? "あり" : "なし"}`;
     // 初回起動: 認証が必要なのにトークン未設定なら、設定画面へ誘導する
     if (info.authRequired && !getToken()) {
       showSettings();
       showError("アクセストークンを設定してください。");
     }
   })
-  .catch(() => {});
+  .catch((err) => {
+    // 送信先が分からないまま開始させない。開始ボタンは押せないままにする
+    console.error("[info] failed:", err);
+    sttProviderCurrent.textContent = "取得できません";
+    showError("サーバーの情報を取得できませんでした。通信状態を確認して、ページを再読み込みしてください。");
+  });
 
 // ---- 画面遷移 ----
 function showLive() {
@@ -264,6 +330,7 @@ function showHome() {
   settings.hidden = true;
   home.hidden = false;
   refreshGlossaryCount();
+  refreshSttProvider();
   refreshCaptureMode();
 }
 function showSettings() {
@@ -271,6 +338,8 @@ function showSettings() {
   tokenInput.value = getToken();
   glossaryInput.value = getGlossaryText();
   persistToggle.checked = getPersistEnabled();
+  sttProviderSelect.value = getSttProvider()?.id ?? "";
+  syncSttProviderHint();
   captureModeSelect.value = getCaptureMode();
   expectedSpeakersSelect.value = getExpectedSpeakers();
   syncCaptureHint();
@@ -291,6 +360,7 @@ function showError(message) {
 // ---- 設定画面 ----
 openSettingsBtn.addEventListener("click", () => showSettings());
 glossaryRow.addEventListener("click", () => showSettings());
+sttProviderRow.addEventListener("click", () => showSettings());
 captureModeRow.addEventListener("click", () => showSettings());
 // 「戻る」は保存せずに破棄する
 closeSettingsBtn.addEventListener("click", () => showHome());
@@ -302,6 +372,8 @@ saveSettingsBtn.addEventListener("click", () => {
   // ここで丸めても option 生成が壊れたときに黙って既定へ倒すだけになる。
   // 境界は読み側の getCaptureMode() 1箇所に閉じる
   localStorage.setItem("termlens.captureMode", captureModeSelect.value);
+  // 選択肢を取得できていない間は空になる。前回の選択を空で上書きしない(#71)
+  if (sttProviderSelect.value) localStorage.setItem("termlens.sttProvider", sttProviderSelect.value);
   // 収音モードと同じ扱い。丸めるのは読み側(getExpectedSpeakers)1箇所に閉じる
   localStorage.setItem("termlens.expectedSpeakers", expectedSpeakersSelect.value);
   // OFF にした時点で保存済みのものも消す。「ONに戻すまで一切残さない」を保証するため(要件5)。
@@ -394,6 +466,7 @@ function resetSessionState() {
   // モデル情報も持ち越さない。前回のセッションの diarizer が今回の診断に残ると、
   // 「どの diarizer で録ったか」という記録そのものが嘘になる(#46)
   sttInfo = null;
+  sttEngine = null;
   // テキスト完全性の累計も持ち越さない(#52)。前回の final 数・文字数が残ると、
   // ①②(サーバー累計)だけが前回ぶんを含み、③④(今の finalLines)と対応しなくなる
   textIntegrity = null;
@@ -404,6 +477,7 @@ function resetSessionState() {
   reconnectTimer = null;
   reconnectAttempt = 0;
   everReady = false;
+  everOpened = false;
   clearTimeout(stableTimer);
   stableTimer = null;
 }
@@ -419,13 +493,14 @@ startBtn.addEventListener("click", async () => {
     restoreBanner.hidden = true;
   }
   resetSessionState();
+  activeSttProvider = getSttProvider().id;
   captureActive = true;
   const token = getToken();
   const glossary = getGlossary();
 
   try {
     // モックSTTモードでは音声不要なのでマイク取得をスキップ
-    if (serverInfo?.sttProvider !== "mock") {
+    if (activeSttProvider !== "mock") {
       // iOS Safari: getUserMedia と AudioContext 生成はユーザージェスチャ内で行う必要がある。
       // constraints はモードごとに capture-mode.js が持つ(既定=対面会議の値は #26 以前と同一)。
       // このセッションで使うモードはここで固定する。以降は会議中に設定が変わっても影響しない
@@ -508,6 +583,7 @@ function connectWs(token, glossary) {
 
   sock.addEventListener("open", () => {
     if (sock !== ws) return;
+    everOpened = true;
     setStatus("STT接続中…");
     // shownTerms: 再接続時、既に表示済みのカードの term を渡す。サーバーは WS 1本ごとに
     // ExtractionScheduler を作り直すためデデュープ状態が空から始まり、渡さないと同じ用語の
@@ -521,6 +597,7 @@ function connectWs(token, glossary) {
         type: "start",
         glossary,
         shownTerms: [...cardData.values()].map((c) => c.term),
+        sttProvider: activeSttProvider,
       }),
     );
   });
@@ -530,14 +607,19 @@ function connectWs(token, glossary) {
     if (typeof e.data !== "string") return;
     const msg = JSON.parse(e.data);
     switch (msg.type) {
-      case "ready":
+      case "ready": {
+        // 一度も始まっていない接続のやり直しに区切りは要らない。代入の前に見る
+        const resumed = everReady && reconnectAttempt > 0;
         sendAudio = true;
+        sttEngine = normalizeSttEngine(msg.stt);
+        // 切断前の途中表示は、もう確定することが無い
+        interimText.textContent = "";
         setStatus("聞き取り中");
-        // reconnectAttempt > 0 は今回の ready が再接続の成功であることの印。
+        // resumed は今回の ready が再接続の成功であることの印。
         // サーバー側は新しい STT セッションを張るため話者番号が振り直しになる。
         // 「話者A」が別人になり得ることを区切りとして残す
         everReady = true;
-        if (reconnectAttempt > 0) {
+        if (resumed) {
           finalLines.push({ type: "reconnect", t: Date.now() });
           // **テキスト完全性の累計も捨てる**(#52)。①②を持つサーバー側の `SplitIntegrity` は
           // この新しいセッションで 0 から数え直すのに、ここを残すと前のセッションの
@@ -554,7 +636,9 @@ function connectWs(token, glossary) {
         // カウンタが上がらず、上限に到達しないまま永久に再接続し続ける
         clearTimeout(stableTimer);
         stableTimer = setTimeout(() => { reconnectAttempt = 0; }, STABLE_MS);
+        renderDiagnostics();
         break;
+      }
       case "transcript":
         if (msg.isFinal) {
           // seq(= サーバーの finalSeq)は「同じ Deepgram の final 由来か」の印。
@@ -613,9 +697,25 @@ function connectWs(token, glossary) {
         break;
       case "status":
         if (msg.state === "extracting") setStatus("用語を調べています…");
-        else if (msg.state === "stt_closed") setStatus("STT切断");
+        else if (msg.state === "stt_closed") {
+          setStatus("STT切断");
+          // **STT だけが切れても、この WS は開いたまま**(#71)。放っておくと以降の音声が
+          // 認識されないので、こちらから閉じて既存の再接続に乗せる
+          if (!stopping && !finished) sock.close();
+        }
         break;
       case "error":
+        // 再試行しても直らず、文字起こしも続けられないエラー(#71)。
+        // `llm_error` は抽出だけが止まるので、下のバナーに留めて会議は続ける
+        if (
+          msg.permanent &&
+          (msg.code === "stt_error" || msg.code === "bad_request") &&
+          !stopping &&
+          !finished
+        ) {
+          void endByPermanentError(msg.message);
+          break;
+        }
         setStatus(`エラー: ${msg.message}`);
         // permanent が真のときだけ、消えないバナーで伝える(#10)。stt_error や
         // 連続失敗の通知(一時エラー)は復旧しうるため、ステータス表示だけに留め
@@ -632,7 +732,7 @@ function connectWs(token, glossary) {
     // 停止処理の最中や終了後の 1006 を認証失敗と誤判定しない。
     // 誤判定すると「トークンを確認してください」と嘘を表示したうえ、
     // 終端状態を抱えたままホームに戻ってしまう
-    if (!stopping && !finished && !everReady && e.code === 1006) {
+    if (!stopping && !finished && !everOpened && e.code === 1006) {
       // 認証失敗などで即切断された可能性。マイクは取得済みなので必ず解放する
       await releaseCapture();
       showHome();
@@ -644,6 +744,24 @@ function connectWs(token, glossary) {
       scheduleReconnect();
     }
   });
+}
+
+/**
+ * 恒久的なエラーで会議を終える(#71)。再接続はしない。
+ * 一度でも始まっていれば、それまでの内容を保存できる終端状態にする。
+ */
+async function endByPermanentError(message) {
+  if (everReady) {
+    showErrorBanner(message);
+    await finish("音声認識を続けられないため停止しました");
+    return;
+  }
+  // まだ何も始まっていない。releaseCapture() が先に ws を外すので、続けて届く
+  // stt_closed や close では再接続に入らない
+  await releaseCapture();
+  showHome();
+  showError(message);
+  startBtn.disabled = false;
 }
 
 // 指数バックオフで再接続する。releaseCapture/cleanupAudio は呼ばない
@@ -1408,6 +1526,7 @@ function renderDiagnostics() {
   });
   const stages = textIntegrityStages();
   const rows = [
+    ...sttEngineRows(sttEngine),
     // 収音側はマイクを開いた区間の値。話者統計は finalLines に紐づく別のライフタイムなので、
     // 片方が空でももう片方は出す(復元セッションでは話者統計だけが出る)(#46)
     ...(hasDiagnostics()
@@ -1424,6 +1543,7 @@ function renderDiagnostics() {
     ...speakerDiagRows({
       speakerStats,
       expectedSpeakers: getExpectedSpeakers(),
+      sttEngine,
       sttInfo,
       boundaryPlan,
       islandPlan,
@@ -1435,6 +1555,7 @@ function renderDiagnostics() {
     // テキスト完全性(#52)。サーバーから `text_integrity` を1件も受けていなければ
     // 行ごと出ない(「0文字」と「未取得」を混同させない)
     ...textIntegrityRows({
+      engine: sttEngine,
       integrity: textIntegrity,
       received: stages.received,
       displayed: stages.displayed,
@@ -1483,6 +1604,7 @@ function buildDiagnosticsMd() {
     // 表示補正の効き具合を測るための統計が補正後の値になる(#46)
     speakerStats,
     expectedSpeakers: getExpectedSpeakers(),
+    sttEngine,
     sttInfo,
     boundaryPlan,
     islandPlan,
@@ -1609,6 +1731,7 @@ function buildSessionSnapshot() {
   return {
     savedAt: Date.now(),
     sessionStartedAt: sessionStartedAt ? sessionStartedAt.getTime() : null,
+    sttEngine,
     finalLines,
     // Map は JSON化できないため配列に落とす。要素は [localCardId, card](#38)。
     // キーとカード側の `cardId` は常に同値だが、**復元が読むのは card.cardId のほう**
@@ -1735,6 +1858,7 @@ restoreBtn.addEventListener("click", () => {
   try {
     resetSessionState();
     sessionStartedAt = session.sessionStartedAt ? new Date(session.sessionStartedAt) : new Date(session.savedAt);
+    sttEngine = normalizeSttEngine(session.sttEngine); // #71 以前の保存データには無い
     sessionEndedAt = new Date(session.savedAt); // 会議の「終了」ではなく最後に保存できた時刻
     finalLines.push(...session.finalLines);
     for (const [, card] of session.cardData) {
@@ -1861,6 +1985,7 @@ async function finish(statusText = "停止しました") {
   // ボタンの表示が「停止」のまま戻る側の分岐に入り、警告が空振りする
   finished = true;
   setStatus(statusText);
+  interimText.textContent = ""; // 確定しないまま終わった途中表示を残さない
   showExport();
   stopBtn.textContent = "戻る";
 }

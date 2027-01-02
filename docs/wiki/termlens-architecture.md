@@ -9,7 +9,7 @@ sources:
   - https://github.com/soramaru777/TermLens/issues/65
 related: [[termlens-stt-pipeline]], [[termlens-term-extraction]], [[termlens-deployment]], [[termlens-open-issues]]
 confidence: high
-updated: 2026-09-23
+updated: 2027-01-02
 ---
 
 # TermLens アーキテクチャ
@@ -39,7 +39,9 @@ WebSocket 1本の中で、**音声はバイナリフレーム、制御メッセ�
 
 | メッセージ | 向き | 覚えておくこと |
 |---|---|---|
-| `start` | C→S | `glossary` と `shownTerms`（再接続時のデデュープ、#8）。**`shownTerms` は term の一覧**であってカードの ID ではない（#38） |
+| `start` | C→S | `glossary` と `shownTerms`（再接続時のデデュープ、#8）。**`shownTerms` は term の一覧**であってカードの ID ではない（#38）。`sttProvider` は会議で使うエンジン（#71）。省略時だけ既定、**無効な値は既定へ読み替えず恒久エラー** |
+| `ready` | S→C | `stt` に実際に使うエンジン `{ id, label, model }`（#71）。`model` は設定値で、応答したモデルは `stt_info` |
+| `error` | S→C | `permanent` は「再試行しても直らない」。`llm_error` なら抽出だけ止まり、`stt_error` / `bad_request` なら会議を終える（#71） |
 | `transcript` | S→C | `finalSeq` は「同じ Deepgram の final 由来か」の印（#36）。話者で分割されたイベントには同じ番号が付く |
 | `cards` | S→C | 速報カード。`TermCard.cardId` はサーバーがセッション内通番（`c1`, `c2`, …）で配る**不変の識別子**（#38） |
 | | | `importance` は**表示優先度**（#44）。`rarity` とは別軸で、`low` は「その他の用語」へ折りたたむ |
@@ -100,6 +102,8 @@ scheduler.rematchCard()
 |---|---|
 | `src/session.ts` | WS / STT / 抽出のオーケストレータ。全体の要 |
 | `src/stt/deepgram.ts` | Deepgram アダプタ（nova-3, diarize, keyterm, KeepAlive） |
+| `src/stt/providers.ts` | 選べる音声認識エンジンの定義と環境変数からの決定（純関数、#71） |
+| `src/stt/errors.ts` | STT の失敗の分類。外部サービスのエラー文を捨てる（#71） |
 | `src/stt/mock.ts` | キー・マイク不要のダミー会議再生 |
 | `src/extract/extractor.ts` | 速報抽出（構造化出力、レア度・surfaceForms 付き） |
 | `src/extract/enrich.ts` | 清書（web search、リンク収集、前置き除去） |
@@ -107,6 +111,7 @@ scheduler.rematchCard()
 | `src/extract/rematch.ts` | 再評価の純関数（仮名寄せ・類似度・候補合成・確定判定）。**依存ゼロ**（#40） |
 | `public/card-status.js` | カードの状態・見出しの導出、`card_update` の畳み込み、重複カードの統合（純関数だけ） |
 | `public/app.js` | UI 全般（話者段落、用語ハイライト、カードジャンプ、改名の適用） |
+| `public/stt-provider.js` | エンジンの選択肢・表示名・復元値の検証（純関数、#71） |
 | `public/utterances.js` | 表示・エクスポート用の発話グループ化（話者ラベルの揺れの補正 + 同一話者の結合、#36） |
 | `public/zip.js` | エクスポート用の無圧縮（store）ZIP の組み立て・CRC-32・保存名の整形（純関数、#65） |
 

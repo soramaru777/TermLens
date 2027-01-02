@@ -1,6 +1,8 @@
 // クライアント⇔サーバー WebSocket プロトコル。
 // バイナリフレーム = 音声 (16kHz mono PCM16 LE)、テキストフレーム = JSON。
 
+import type { SttProviderInfo } from "./stt/providers.js";
+
 export interface TermLink {
   title: string;
   url: string;
@@ -111,11 +113,16 @@ export type ClientMessage =
   // サーバーの ExtractionScheduler は WS 1本ごとに新規生成されデデュープ状態が空から
   // 始まるため、渡さないと再接続後に同じ用語のカードが再送されてしまう(#8)。
   // 省略時は空扱い(後方互換)。
-  | { type: "start"; glossary: string[]; shownTerms?: string[] }
+  //
+  // sttProvider: この会議で使う音声認識エンジン(#71)。省略時はサーバーの既定(旧クライアント互換)。
+  // **無効な値を既定へ読み替えない** — 利用者が選んだのと違う会社へ音声を送ることになる。
+  // 再接続でも同じ値が届くので、会議の途中でエンジンは変わらない。
+  | { type: "start"; glossary: string[]; shownTerms?: string[]; sttProvider?: string }
   | { type: "stop" };
 
 export type ServerMessage =
-  | { type: "ready" }
+  // stt: 実際に使っているエンジン(#71)。`model` は設定値で、応答したモデルは `stt_info` が運ぶ
+  | { type: "ready"; stt: SttProviderInfo }
   // finalSeq: final 1件ごとの連番(#36)。1つの Deepgram Results を話者で分割した
   // イベントには**同じ番号**が付く。クライアントはこれを「本来1発話だったもの」の印として
   // 使い、話者ラベルの短時間の揺れ(speaker jitter)で細切れになった行を再結合する
@@ -231,6 +238,11 @@ export type ServerMessage =
       type: "error";
       code: "auth_failed" | "stt_error" | "llm_error" | "bad_request";
       message: string;
-      /** 恒久エラーで抽出を打ち切ったときだけ true。クライアントはこれが真の時だけ消えないバナーを出す(#10) */
+      /**
+       * 再試行しても直らないエラーのときだけ true。クライアントは消えないバナーを出す(#10)。
+       *
+       * `llm_error` なら抽出だけが止まり、文字起こしは続く。`stt_error` / `bad_request` なら
+       * 会議そのものを続けられないので、クライアントは再接続せずに終了する(#71)。
+       */
       permanent?: boolean;
     };

@@ -159,3 +159,5 @@ UX の好みではなく空画面の防止で、`visibleCardIds()` は必須だ�
 2026-11-09 update — 検証の `reason`（モデルの自由文）を本番ログへ出すのをやめた。本番ログに会話の文脈が残っていたため。`console.warn` は `term` と定型の内訳だけにし、`reason` は評価レポートで読む。あわせて `.gitignore` に `*.log` を追加。過去ログの保持期間と有無は未確認。更新: [[termlens-term-extraction]]、[[termlens-open-issues]]。
 
 2026-12-26 update — AudioWorklet の入力ブロックをまたぐ読み取り位置を修正。3 種類の入力レートで分割方法を変えて PCM の一致を検証する。正解文と出力の文字誤り率をローカルで比較する `eval:stt` を追加。実声での改善幅は未測定。更新: [[termlens-stt-pipeline]]、[[termlens-testing]]。
+
+2027-01-02 update — Issue #71 の土台（PR1）。(1) 停止待ちの間に届く final を受け取るようにし、抽出の実行中に停止しても残りを抽出する。(2) STT だけが切れたとき、クライアントが WS を閉じて既存の再接続に乗る。恒久的なエラーでは再接続せず理由を出す。(3) 会議の開始前に選ぶエンジンを `STT_PROVIDERS` で決め、再接続でも固定する。(4) 診断にエンジン名と設定上のモデルを出す。Soniox のアダプタと比較評価は未着手。実接続では未検証。更新: [[termlens-architecture]]、[[termlens-stt-pipeline]]、[[termlens-deployment]]、[[termlens-testing]]、[[termlens-open-issues]]。

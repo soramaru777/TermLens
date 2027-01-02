@@ -1,6 +1,7 @@
 import WebSocket from "ws";
 import type { SplitDiag, SttAdapter, SttInfo, TranscriptEvent, TranscriptWord } from "./types.js";
 import { buildFinalEvents } from "./split.js";
+import { toDeepgramError } from "./errors.js";
 import { config } from "../config.js";
 
 const KEEPALIVE_INTERVAL_MS = 5000;
@@ -265,8 +266,9 @@ export class DeepgramSttAdapter implements SttAdapter {
       });
 
       ws.on("error", (err) => {
-        if (this.ws === ws && !this.stopping) this.errorCb?.(err as Error);
-        reject(err as Error);
+        const sttErr = toDeepgramError(err);
+        if (this.ws === ws && !this.stopping) this.errorCb?.(sttErr);
+        reject(sttErr);
       });
 
       ws.on("close", () => {

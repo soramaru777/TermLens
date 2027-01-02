@@ -306,6 +306,29 @@ function sttInfoValues(sttInfo) {
   return { modelText, diarizerText: diarizerText || null };
 }
 
+/**
+ * どの音声認識エンジンで録ったか(#71)。画面パネルと Markdown が同じ行を使う。
+ *
+ * モデルは**設定値**。実際に応答したモデルは「認識モデル」の行に別に出す
+ * (返さないエンジンもあるので、片方で代用しない)。
+ *
+ * @param engine `normalizeSttEngine()` の戻り。#71 以前の保存データでは null
+ */
+export function sttEngineRows(engine) {
+  if (!engine) return [["音声認識エンジン", "(取得できませんでした)"]];
+  return [
+    ["音声認識エンジン", engine.label],
+    ["モデル（設定値）", engine.model ?? "(取得できませんでした)"],
+  ];
+}
+
+/** 話者分離の行。**Deepgram 固有の情報を他のエンジンの結果として出さない** */
+function diarizerRow(engine, diarizerText) {
+  if (engine?.id === "soniox") return ["話者分離", "有効（モデル情報の提供なし）"];
+  const label = engine?.id === "deepgram" ? "Deepgram diarizer" : "diarizer";
+  return [label, diarizerText ?? "(取得できませんでした)"];
+}
+
 // ---- 表示補正(minor island)の診断(#48) ----
 //
 // **補正が0件でも沈黙させない。** 「補正が効いていない(ゲートで無効)」と「効いた結果0件」は
@@ -738,7 +761,13 @@ function longMinorRows(longMinorPlan, ratioBasis) {
  * 会話本文は1文字も入らない。出るのは speaker 番号・件数・割合・時刻の集計値・
  * diarizer の metadata だけ。
  */
-export function speakerSummaryRows({ speakerStats, expectedSpeakers, sttInfo, displayDetected }) {
+export function speakerSummaryRows({
+  speakerStats,
+  expectedSpeakers,
+  sttEngine,
+  sttInfo,
+  displayDetected,
+}) {
   if (!speakerStats || speakerStats.totalSegments <= 0) return [];
   const { modelText, diarizerText } = sttInfoValues(sttInfo);
   const rows = [
@@ -775,7 +804,7 @@ export function speakerSummaryRows({ speakerStats, expectedSpeakers, sttInfo, di
     // 別セッションと遷移数を比べるときに「何回切れていたか」が読めないと比較にならない
     rows.push(["再接続", `${speakerStats.reconnects} 回`]);
   }
-  rows.push(["Deepgram diarizer", diarizerText ?? "(取得できませんでした)"]);
+  rows.push(diarizerRow(sttEngine, diarizerText));
   rows.push(["認識モデル", modelText ?? "(取得できませんでした)"]);
   return rows;
 }
@@ -787,6 +816,7 @@ export function speakerSummaryRows({ speakerStats, expectedSpeakers, sttInfo, di
 export function speakerDiagRows({
   speakerStats,
   expectedSpeakers,
+  sttEngine,
   sttInfo,
   boundaryPlan,
   islandPlan,
@@ -797,7 +827,13 @@ export function speakerDiagRows({
 }) {
   if (!speakerStats || speakerStats.totalSegments <= 0) return [];
   const view = ratioBasisView(speakerStats.ratioBasis);
-  const rows = speakerSummaryRows({ speakerStats, expectedSpeakers, sttInfo, displayDetected });
+  const rows = speakerSummaryRows({
+    speakerStats,
+    expectedSpeakers,
+    sttEngine,
+    sttInfo,
+    displayDetected,
+  });
   for (const s of speakerStats.speakers) {
     rows.push([
       `speaker ${s.speaker}`,
@@ -842,6 +878,7 @@ function bullets(rows) {
 function speakerSection({
   speakerStats,
   expectedSpeakers,
+  sttEngine,
   sttInfo,
   startedAtMs,
   boundaryPlan,
@@ -871,7 +908,9 @@ function speakerSection({
   return [
     "## 話者分離の診断",
     "",
-    ...bullets(speakerSummaryRows({ speakerStats, expectedSpeakers, sttInfo, displayDetected })),
+    ...bullets(
+      speakerSummaryRows({ speakerStats, expectedSpeakers, sttEngine, sttInfo, displayDetected }),
+    ),
     "",
     ...(warnings.length ? [...warnings, ""] : []),
     "| speaker | words | 割合 | 文字数 | segments | 初出 | 最終 |",
@@ -974,8 +1013,8 @@ export function countTextChars(texts) {
 }
 
 /** 段階の見出し。**この配列が表の行順そのもの**で、差分は1つ上の段との比較。 */
-const INTEGRITY_STAGE_LABELS = [
-  "① Deepgram final",
+const integrityStageLabels = (engine) => [
+  `① ${engine?.label ?? "STT"} final`,
   "② 話者分割後",
   "③ クライアント受信",
   "④ 表示（段落結合後）",
@@ -1018,12 +1057,14 @@ const INTEGRITY_FALLBACK_VERDICT =
  * 落とす)。「0件」と「未取得」を混同させないため — mock モードと旧サーバーでは
  * この節がそもそも成立しない(#48 の `islandPlan` と同じ扱い)。
  *
+ * @param engine 使ったエンジン(#71)。①の見出しに名前を出す。不明なら「STT」
  * @param integrity `ServerMessage.text_integrity` の中身(累計)
  * @param received ③ クライアントが積んだ `finalLines` の文字数(`countTextChars()`)
  * @param displayed ④ `groupUtterances()` の出力の文字数(`countTextChars()`)
  */
-export function textIntegrityStageRows({ integrity, received, displayed }) {
+export function textIntegrityStageRows({ engine, integrity, received, displayed }) {
   if (!integrity) return [];
+  const labels = integrityStageLabels(engine);
   const stages = [
     { chars: integrity.rawChars, visible: integrity.rawVisible },
     { chars: integrity.splitChars, visible: integrity.splitVisible },
@@ -1031,7 +1072,7 @@ export function textIntegrityStageRows({ integrity, received, displayed }) {
     displayed ?? { chars: 0, visible: 0 },
   ];
   return stages.map((s, i) => ({
-    label: INTEGRITY_STAGE_LABELS[i],
+    label: labels[i],
     chars: s.chars,
     visible: s.visible,
     // 先頭に前段は無い。0 と「比較対象なし」を取り違えないよう null を返す
@@ -1073,8 +1114,8 @@ export function textIntegrityVerdict(rows, integrity) {
  * **値は plain text で組む。** 画面側は `el("td", null, value)` に素の文字列として
  * 入るので、判定文に `**` やバッククォートを混ぜるとパネルに記号がそのまま出る。
  */
-export function textIntegrityRows({ integrity, received, displayed }) {
-  const rows = textIntegrityStageRows({ integrity, received, displayed });
+export function textIntegrityRows({ engine, integrity, received, displayed }) {
+  const rows = textIntegrityStageRows({ engine, integrity, received, displayed });
   if (rows.length === 0) return [];
   return [
     ...rows.map((r) => [
@@ -1091,8 +1132,8 @@ export function textIntegrityRows({ integrity, received, displayed }) {
 /**
  * 「STTテキスト完全性」セクション(#52)。**`text_integrity` を受けていなければ節ごと出さない。**
  */
-function textIntegritySection({ integrity, received, displayed }) {
-  const rows = textIntegrityStageRows({ integrity, received, displayed });
+function textIntegritySection({ engine, integrity, received, displayed }) {
+  const rows = textIntegrityStageRows({ engine, integrity, received, displayed });
   if (rows.length === 0) return [];
   return [
     "## STTテキスト完全性",
@@ -1145,6 +1186,7 @@ function textIntegritySection({ integrity, received, displayed }) {
  * @param stats `mergeAudioStats()` の累積値
  * @param speakerStats `collectSpeakerStats()` の戻り(#46)
  * @param expectedSpeakers 想定話者数の選択値(#46)
+ * @param sttEngine 使ったエンジン `{ id, label, model }`(#71)。分からなければ null
  * @param sttInfo `ServerMessage.stt_info` の中身(#46)
  * @param boundaryPlan `planDisplayCorrection()` の `boundaryPlan`(#55)。渡さなければ節ごと出ない
  * @param islandPlan `planMinorIslandMerges()` の戻り(#48)。渡さなければ節ごと出ない
@@ -1166,6 +1208,7 @@ export function buildDiagnosticsMarkdown({
   stats,
   speakerStats,
   expectedSpeakers,
+  sttEngine,
   sttInfo,
   boundaryPlan,
   islandPlan,
@@ -1190,6 +1233,7 @@ export function buildDiagnosticsMarkdown({
     ...(modeLabel ? [`- 収音モード: ${modeLabel}`] : []),
     `- 開始: ${startedAt}`,
     `- 継続時間: ${elapsed}`,
+    ...bullets(sttEngineRows(sttEngine)),
     "",
     "## 実際に適用された設定",
     "",
@@ -1206,6 +1250,7 @@ export function buildDiagnosticsMarkdown({
     ...speakerSection({
       speakerStats,
       expectedSpeakers,
+      sttEngine,
       sttInfo,
       startedAtMs,
       boundaryPlan,
@@ -1216,6 +1261,7 @@ export function buildDiagnosticsMarkdown({
       displayDetected,
     }),
     ...textIntegritySection({
+      engine: sttEngine,
       integrity: textIntegrity,
       received: receivedChars,
       displayed: displayedChars,

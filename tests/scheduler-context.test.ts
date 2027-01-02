@@ -193,3 +193,44 @@ test("既出用語のデデュープは文脈追加の影響を受けない", as
     "表示済み用語リストはこれまでどおり LLM にも渡る",
   );
 });
+
+// --- 停止時の flush（#71） ------------------------------------------------
+
+/**
+ * `run()` は実行中なら何もせず戻るので、`flush()` が待たずに呼ぶと、
+ * 抽出の最中に停止したときだけ停止直前の発話が黙って捨てられる。
+ */
+test("抽出の実行中に flush しても、残りのバッファを1回だけ抽出する", async (t) => {
+  for (const fails of [false, true]) {
+    const h = harness(t);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    h.setImpl(async () => {
+      await gate;
+      if (fails) throw apiError(500);
+      return [];
+    });
+    const first = utterance("A");
+    await h.send(first);
+    await h.send("すえ");
+    assert.equal(h.inputs.length, 1, "1本目の実行中は2本目を始めない");
+
+    const flushed = h.scheduler.flush();
+    h.setImpl(async () => []);
+    release();
+    await flushed;
+    assert.deepEqual(
+      h.inputs.map((i) => i.newTranscript),
+      // 1本目が一時エラーなら、戻されたチャンクごと最後の1回で拾う
+      [first, fails ? `${first} すえ` : "すえ"],
+    );
+  }
+});
+
+test("flush の開始後に届いた発話は受け付けない", async (t) => {
+  const h = harness(t);
+  const flushed = h.scheduler.flush();
+  await h.send(utterance("A"));
+  await flushed;
+  assert.equal(h.inputs.length, 0);
+});
