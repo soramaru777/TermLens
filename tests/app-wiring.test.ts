@@ -1181,11 +1181,16 @@ test("マイクを省くかどうかは、選んだエンジンで決める", ()
 
 test("開始ボタンは選択肢を取得するまで押せない", () => {
   assert.match(HTML, /<button id="start-btn"[^>]*\sdisabled>/);
-  const info = CODE.slice(CODE.indexOf('fetch("/api/info")'), CODE.indexOf("function showLive"));
+  const info = CODE.slice(
+    CODE.indexOf("async function loadServerInfo"),
+    CODE.indexOf("function showLive"),
+  );
   const ok = info.indexOf("startBtn.disabled = false");
   assert.ok(ok > info.indexOf("options.length === 0"), "選択肢を確かめる前に押せる");
-  assert.ok(ok < info.indexOf(".catch("), "取得に失敗しても押せる");
-  assert.match(info.slice(info.indexOf(".catch(")), /showError\(/, "取得失敗の理由が出ない");
+  assert.ok(ok < info.indexOf("catch (err)"), "取得に失敗しても押せる");
+  assert.match(info.slice(info.indexOf("catch (err)")), /showError\(/, "取得失敗の理由が出ない");
+  // PWA には再読み込みボタンが無いので、復帰したら取り直す
+  assert.match(info, /addEventListener\("online", \(\) => loadServerInfo\(\)\)/);
 });
 
 test("送信先はホームに常時出て、設定画面で選べる", () => {

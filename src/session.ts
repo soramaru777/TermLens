@@ -332,7 +332,8 @@ export class Session {
     const generation = this.sttGeneration;
     const scheduler = this.scheduler;
     const builder = this.builder;
-    this.drainingStt = stt;
+    // 停止待ちの間に stop がもう一度届いても、待っている STT を null で上書きしない
+    if (stt) this.drainingStt = stt;
     this.stt = null;
     this.scheduler = null;
     this.builder = null;
@@ -346,12 +347,18 @@ export class Session {
         this.send({ type: "status", state: "stt_closed" });
       }
     }
+    // 待っている間に WS が閉じた。結果の送り先が無いので、有料の抽出を始めない
+    if (this.closed) {
+      builder?.stop();
+      scheduler?.stop();
+      return;
+    }
     // builder → scheduler の順。逆にすると、未確定の発話がスケジューラに届く前に
     // バッファが処理されて最後の発話を取りこぼす
     builder?.flush();
     // flush 済みなので、以降に遅れて届く final でタイマーを張り直させない
     builder?.stop();
-    if (scheduler) await scheduler.flush().catch(() => {});
+    if (scheduler) await scheduler.flush(() => !this.closed).catch(() => {});
   }
 
   private async teardown(): Promise<void> {

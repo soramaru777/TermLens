@@ -308,6 +308,42 @@ test("再開した会議をまた停止しても、先の停止完了が後の�
   }
 });
 
+test("停止待ちの間に stop がもう一度届いても、末尾を捨てない", async () => {
+  const h = harness();
+  try {
+    await h.start();
+    h.ws.clientSend({ type: "stop" });
+    await settle();
+    h.ws.clientSend({ type: "stop" });
+    await settle();
+    h.stts[0].transcript(fin("すえ"));
+    h.stts[0].resolveStop();
+    await settle();
+    assert.deepEqual(finals(h.ws), ["すえ"]);
+    assert.deepEqual(h.utterances, ["すえ"]);
+  } finally {
+    await h.restore();
+  }
+});
+
+test("停止待ちの間に WS が閉じたら、有料の抽出を始めない", async () => {
+  const h = harness();
+  try {
+    await h.start();
+    h.stts[0].transcript(fin("とちゅう"));
+    h.ws.clientSend({ type: "stop" });
+    await settle();
+    h.ws.emit("close");
+    h.stts[0].resolveStop();
+    await settle();
+    assert.equal(h.flushes(), 0);
+    assert.deepEqual(h.utterances, []);
+    assert.equal(h.schedulerStops(), 1, "タイマーが残る");
+  } finally {
+    await h.restore();
+  }
+});
+
 // ---- STT だけの切断 ----
 
 test("STT が切断されたら、接続と scheduler を片付けて stt_closed を1回送る", async () => {
@@ -456,6 +492,23 @@ test("無効なエンジンは恒久エラーにし、アダプタを作らず�
     } finally {
       await h.restore();
     }
+  }
+});
+
+test("開始の途中で想定外の例外が起きたら、恒久エラーとして伝える", async () => {
+  const h = harness();
+  const spy = mock.method(MockSttAdapter.prototype, "onSplitDiag", () => {
+    throw new Error("unexpected");
+  });
+  try {
+    await h.start();
+    const [e] = errors(h.ws);
+    assert.equal(e?.code, "bad_request");
+    // 付いていないと、クライアントはマイクを掴んだまま待ち続ける
+    assert.equal(e?.permanent, true);
+  } finally {
+    spy.mock.restore();
+    await h.restore();
   }
 });
 

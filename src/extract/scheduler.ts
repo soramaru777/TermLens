@@ -378,11 +378,13 @@ export class ExtractionScheduler {
    *
    * **実行中の抽出があれば、終わるのを待ってから回す**(#71)。`run()` は直列化のため
    * 実行中なら何もせず戻るので、待たないと停止直前の発話がバッファに残ったまま捨てられる。
+   *
+   * @param wanted 結果の送り先がまだあるか。待っている間に無くなっていれば抽出しない
    */
-  async flush(): Promise<void> {
+  async flush(wanted: () => boolean = () => true): Promise<void> {
     this.stop();
     await this.inflight;
-    await this.run();
+    if (wanted()) await this.run();
   }
 
   stop(): void {

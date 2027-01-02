@@ -234,3 +234,21 @@ test("flush の開始後に届いた発話は受け付けない", async (t) => {
   await flushed;
   assert.equal(h.inputs.length, 0);
 });
+
+test("実行中の抽出を待つ間に送り先が無くなったら、残りを抽出しない", async (t) => {
+  const h = harness(t);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  h.setImpl(async () => {
+    await gate;
+    return [];
+  });
+  await h.send(utterance("A"));
+  await h.send("すえ");
+  let open = true;
+  const flushed = h.scheduler.flush(() => open);
+  open = false;
+  release();
+  await flushed;
+  assert.equal(h.inputs.length, 1);
+});

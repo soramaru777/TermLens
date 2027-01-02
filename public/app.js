@@ -273,12 +273,16 @@ function refreshSttProvider() {
   if (provider) sttProviderCurrent.textContent = provider.label;
 }
 
-fetch("/api/info")
-  .then((r) => {
-    if (!r.ok) throw new Error(`status ${r.status}`);
-    return r.json();
-  })
-  .then((info) => {
+let loadingServerInfo = false;
+
+/** サーバー情報を取得し、開始できる状態にする。取得済み・取得中なら何もしない */
+async function loadServerInfo() {
+  if (serverInfo || loadingServerInfo) return;
+  loadingServerInfo = true;
+  try {
+    const res = await fetch("/api/info");
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const info = await res.json();
     const options = sttProviderOptions(info);
     if (options.length === 0) throw new Error("no stt providers");
     serverInfo = info;
@@ -292,20 +296,30 @@ fetch("/api/info")
     sttProviderSelect.value = getSttProvider().id;
     syncSttProviderHint();
     refreshSttProvider();
+    homeError.hidden = true; // 前回の取得失敗の案内
     startBtn.disabled = false;
     homeInfo.textContent = `用語解説モデル: ${info.model} / 認証: ${info.authRequired ? "あり" : "なし"}`;
-    // 初回起動: 認証が必要なのにトークン未設定なら、設定画面へ誘導する
-    if (info.authRequired && !getToken()) {
+    // 初回起動: 認証が必要なのにトークン未設定なら、設定画面へ誘導する。
+    // 取り直しのときは入力中の設定や復元した内容を表示していることがあるので、ホームに居る間だけ
+    if (info.authRequired && !getToken() && !home.hidden) {
       showSettings();
       showError("アクセストークンを設定してください。");
     }
-  })
-  .catch((err) => {
+  } catch (err) {
     // 送信先が分からないまま開始させない。開始ボタンは押せないままにする
     console.error("[info] failed:", err);
     sttProviderCurrent.textContent = "取得できません";
     showError("サーバーの情報を取得できませんでした。通信状態を確認して、ページを再読み込みしてください。");
-  });
+  } finally {
+    loadingServerInfo = false;
+  }
+}
+loadServerInfo();
+// ホーム画面に追加した PWA には再読み込みボタンが無い。通信の復帰と画面への復帰で取り直す
+window.addEventListener("online", () => loadServerInfo());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") loadServerInfo();
+});
 
 // ---- 画面遷移 ----
 function showLive() {
