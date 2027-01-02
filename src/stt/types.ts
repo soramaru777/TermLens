@@ -87,6 +87,12 @@ export interface TranscriptEvent {
    * `words` と同じくサーバー内部で使うもので、`ServerMessage.transcript` には載せない。
    */
   speechFinal?: boolean;
+  /**
+   * 発話の開始・終了(秒。ストリーム先頭からの相対、#71)。`words` を出さないアダプタが
+   * 時刻だけを伝えるためのもの。サーバー内部用で、クライアントには送らない。
+   */
+  startSec?: number;
+  endSec?: number;
 }
 
 /**
@@ -118,7 +124,8 @@ export interface SttAdapter {
    *
    * **テキストを持たない**ため `onTranscript` とは別経路にしてある。
    * `TranscriptEvent` で表そうとすると `text: ""` を流すことになり、
-   * 「空の transcript は送らない」という既存の不変条件と衝突する。
+   * 「空の final は送らない」という既存の不変条件と衝突する。
+   * （途中表示だけは、消すために空を1回送ることがある。Soniox が使う）
    *
    * 相当する仕組みを持たないアダプタは空実装でよい（mock がそうしている）。
    */

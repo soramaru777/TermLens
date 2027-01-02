@@ -31,8 +31,10 @@ localhost は secure context 扱いのため、**マイクテストに HTTPS は
 |---|---|---|
 | `OPENAI_API_KEY` | ✅ | 用語抽出・web 検索要約 |
 | `DEEPGRAM_API_KEY` | `deepgram` 時 | ストリーミング音声認識 |
-| `STT_PROVIDER` | — | `deepgram` / `mock`（既定）。mock はキー・マイク不要 |
-| `STT_PROVIDERS` | — | 会議の開始前に選べるエンジン（カンマ区切り、#71）。`STT_PROVIDER` を必ず含める。未設定なら `STT_PROVIDER` の1つだけ。**キーを登録しただけでは選択肢に出ない**。誤った値は起動時に変数名を示して落ちる |
+| `STT_PROVIDER` | — | 既定のエンジン。`deepgram` / `soniox` / `mock`（既定）。mock はキー・マイク不要 |
+| `STT_PROVIDERS` | — | 会議の開始前に選べるエンジン（カンマ区切り、#71）。`STT_PROVIDER` を必ず含める。未設定なら `STT_PROVIDER` の1つだけ。**キーを登録しただけでは選択肢に出ない**。誤った値や、書いたエンジンのキーが無い場合は、起動時に変数名を示して落ちる |
+| `SONIOX_API_KEY` | `soniox` を有効にしたとき | サーバー側だけで使う（#71） |
+| `SONIOX_MODEL` | — | 既定 `stt-rt-v6` |
 | `LLM_MODEL` | — | 既定 `gpt-5.6-luna`。`gpt-5.6-terra` / `gpt-5.6-sol` に切替可 |
 | `DEEPGRAM_MODEL` | — | 既定 `nova-3`（keyterm 方式）。`nova-2` は keywords 方式 |
 | `AUTH_TOKEN` | 公開時 | 共有アクセストークン。未設定なら認証なし（ローカル開発用） |

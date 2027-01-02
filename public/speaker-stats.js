@@ -172,7 +172,8 @@ export function collectSpeakerStats(lines) {
   // **代償**: `w` を持つ行と持たない行が混在すると、`w` を欠く行の speaker だけ割合が
   // 過小に出る。ただし Deepgram 経路では `words` の無い final は speaker も undefined に
   // なる(`buildFinalEvents(text, undefined)`)ので、**speaker 付きで `w` を欠く行は実質
-  // 作れない**。混在が起きるのは改変・破損した `localStorage` からの復元だけ。
+  // 作れない**。Soniox 経路では全行が `w` を欠くので、文字数基準に揃う(#71)。
+  // 混在が起きるのは改変・破損した `localStorage` からの復元だけ。
   const ratioBasis = rows.some((l) => typeof l.w === "number" && Number.isFinite(l.w)) ? "words" : "chars";
 
   const perSpeaker = new Map();

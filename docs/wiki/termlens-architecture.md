@@ -24,7 +24,7 @@ updated: 2027-01-02
   文字起こし表示・用語カードUI ←────────┤ WebSocket（音声=バイナリ / 制御=JSON）
                                          │
 サーバー (src/)                          ▼
-  session.ts ── STTアダプタ (stt/) ─── Deepgram streaming API
+  session.ts ── STTアダプタ (stt/) ─── Deepgram streaming API または Soniox real-time API
        │             └ mock.ts（キー不要のダミー会議再生）
        └ 抽出スケジューラ (extract/)
              ├ extractor.ts … Claude 構造化出力で用語抽出（速報）
@@ -40,7 +40,7 @@ WebSocket 1本の中で、**音声はバイナリフレーム、制御メッセ�
 | メッセージ | 向き | 覚えておくこと |
 |---|---|---|
 | `start` | C→S | `glossary` と `shownTerms`（再接続時のデデュープ、#8）。**`shownTerms` は term の一覧**であってカードの ID ではない（#38）。`sttProvider` は会議で使うエンジン（#71）。省略時だけ既定、**無効な値は既定へ読み替えず恒久エラー** |
-| `ready` | S→C | `stt` に実際に使うエンジン `{ id, label, model }`（#71）。`model` は設定値で、応答したモデルは `stt_info` |
+| `ready` | S→C | `stt` に実際に使うエンジン `{ id, label, model }`（#71）。`model` は設定値で、応答したモデルは `stt_info`。**選んだものと違う・無いときは、クライアントは音声を送らずに終える** |
 | `error` | S→C | `permanent` は「再試行しても直らない」。`llm_error` なら抽出だけ止まり、`stt_error` / `bad_request` なら会議を終える（#71） |
 | `transcript` | S→C | `finalSeq` は「同じ Deepgram の final 由来か」の印（#36）。話者で分割されたイベントには同じ番号が付く |
 | `cards` | S→C | 速報カード。`TermCard.cardId` はサーバーがセッション内通番（`c1`, `c2`, …）で配る**不変の識別子**（#38） |
@@ -89,7 +89,7 @@ scheduler.rematchCard()
 | 層 | 技術 |
 |---|---|
 | サーバー | Node.js 22 / TypeScript / Fastify / ws |
-| STT | Deepgram Nova-3（streaming, ja, diarization, keyterm）— アダプタ切替式 |
+| STT | Deepgram Nova-3（streaming, ja, diarization, keyterm）/ Soniox stt-rt-v6（#71）— アダプタ切替式 |
 | LLM | OpenAI GPT-5.6 Luna（既定 `gpt-5.6-luna`）— 構造化出力 + web search tool |
 | フロント | フレームワークなしの素の HTML/JS/CSS（ビルド不要） |
 | デプロイ | Docker + Fly.io |
@@ -102,6 +102,8 @@ scheduler.rematchCard()
 |---|---|
 | `src/session.ts` | WS / STT / 抽出のオーケストレータ。全体の要 |
 | `src/stt/deepgram.ts` | Deepgram アダプタ（nova-3, diarize, keyterm, KeepAlive） |
+| `src/stt/soniox.ts` | Soniox の接続・停止・死活監視（#71） |
+| `src/stt/soniox-tokens.ts` | Soniox のトークンから発話を組み立てる（通信もタイマーも持たない、#71） |
 | `src/stt/providers.ts` | 選べる音声認識エンジンの定義と環境変数からの決定（純関数、#71） |
 | `src/stt/errors.ts` | STT の失敗の分類。外部サービスのエラー文を捨てる（#71） |
 | `src/stt/mock.ts` | キー・マイク不要のダミー会議再生 |
@@ -117,7 +119,7 @@ scheduler.rematchCard()
 
 ## 設計上の選択
 
-- **STT をアダプタ層で抽象化**した。Deepgram / mock を差し替えられ、キーなしで全パイプラインを検証できる（[[termlens-stt-pipeline]]）
+- **STT をアダプタ層で抽象化**した。Deepgram / Soniox / mock を差し替えられ、キーなしで全パイプラインを検証できる（[[termlens-stt-pipeline]]）
 - **用語解説を二段構え**にした。速報を即返して体感速度を確保し、web 検索結果で後から上書きする（[[termlens-term-extraction]]）
 - **話者ラベルの揺れは表示側の後処理で直す。** STT の分割規則（`splitBySpeaker()`）は変えず、
   `public/utterances.js` がコピーの上で `speaker` だけを補正する。raw の文字起こしと用語抽出の

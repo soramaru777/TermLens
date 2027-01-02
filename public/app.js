@@ -31,6 +31,7 @@ import {
 } from "./capture-mode.js";
 // 音声認識エンジンの選択肢と表示名は stt-provider.js が定義箇所(#71)
 import {
+  isSelectedEngine,
   normalizeSttEngine,
   resolveSttProvider,
   sttProviderHint,
@@ -622,10 +623,20 @@ function connectWs(token, glossary) {
     const msg = JSON.parse(e.data);
     switch (msg.type) {
       case "ready": {
+        // 停止と行き違いに届いた ready。ここで進むと、止めた音声の送信を再開してしまう
+        if (stopping || finished) break;
+        const engine = normalizeSttEngine(msg.stt);
+        // 選んでいない会社へ音声を送らない(#71)。sendAudio を立てる前に確かめる
+        if (!isSelectedEngine(engine, activeSttProvider)) {
+          void endByPermanentError(
+            "サーバーが選んだものと違う音声認識エンジンで始まったため終了しました。そのエンジンに音声は送信していません。ページを再読み込みしてください。",
+          );
+          break;
+        }
         // 一度も始まっていない接続のやり直しに区切りは要らない。代入の前に見る
         const resumed = everReady && reconnectAttempt > 0;
         sendAudio = true;
-        sttEngine = normalizeSttEngine(msg.stt);
+        sttEngine = engine;
         // 切断前の途中表示は、もう確定することが無い
         interimText.textContent = "";
         setStatus("聞き取り中");

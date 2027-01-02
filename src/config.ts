@@ -10,11 +10,14 @@ loadEnv({
 
 const stt = parseSttProviders(process.env);
 const deepgramModel = process.env.DEEPGRAM_MODEL ?? "nova-3";
+const sonioxApiKey = process.env.SONIOX_API_KEY ?? "";
+// 空文字も未設定とみなす(.env.example をそのまま写すと空で入る)
+const sonioxModel = process.env.SONIOX_MODEL || "stt-rt-v6";
 /** 診断に出す「設定上のモデル」。mock にモデルは無いので名前をそのまま入れる */
 const STT_MODELS: Record<SttProviderId, string> = {
   mock: "mock",
   deepgram: deepgramModel,
-  soniox: "",
+  soniox: sonioxModel,
 };
 
 /**
@@ -76,6 +79,7 @@ export const config = {
   })),
   deepgramApiKey: process.env.DEEPGRAM_API_KEY ?? "",
   deepgramModel,
+  sonioxApiKey,
   // 用語抽出・清書に使う LLM。OpenAI の Chat Completions / Responses API を叩く
   llmModel: process.env.LLM_MODEL ?? "gpt-5.6-luna",
   // 1カードの検証で許す web 検索の回数(#25)。0 以下なら上限なし。

@@ -1026,7 +1026,7 @@ const integrityStageLabels = (engine) => [
  */
 const INTEGRITY_STEP_VERDICTS = [
   {
-    lost: "①→② で {n} 文字減少 → 話者分割で欠落している（src/stt/split.ts の切り出し／空セグメントの破棄）",
+    lost: "①→② で {n} 文字減少 → 話者分割で欠落している（src/stt/ の切り出し・発話の組み立て／空セグメントの破棄）",
     gained: "①→② で {n} 文字増加 → 分割後のほうが多い。二重計上を疑う（同じ Results を2回積んでいないか）",
   },
   {
