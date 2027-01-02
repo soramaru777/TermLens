@@ -42,7 +42,7 @@ interface SonioxMessage {
   type?: string;
   tokens?: SonioxToken[];
   finished?: boolean;
-  error_code?: number;
+  error_code?: number | null;
 }
 
 /**
@@ -85,9 +85,18 @@ export class SonioxSttAdapter implements SttAdapter {
     return new Promise<void>((resolve, reject) => {
       this.settleStart = { resolve, reject };
       // キーは接続時のヘッダーで送る。設定メッセージの `api_key` は 2027-01-15 に廃止される
-      const ws = new WebSocket(this.opts.url ?? ENDPOINT, {
-        headers: { Authorization: `Bearer ${this.opts.apiKey}` },
-      });
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(this.opts.url ?? ENDPOINT, {
+          headers: { Authorization: `Bearer ${this.opts.apiKey}` },
+        });
+      } catch {
+        // 改行などヘッダーに使えない文字がキーにある。繋ぎ直しても直らない
+        this.fail(
+          new SttError("Soniox の API キーの形式が正しくありません。サーバーの設定を確認してください。", true, "invalid_key"),
+        );
+        return;
+      }
       this.ws = ws;
       this.startTimer = setTimeout(
         () => this.fail(new SttError("Soniox から応答がありませんでした。", false, "start_timeout")),
@@ -134,7 +143,7 @@ export class SonioxSttAdapter implements SttAdapter {
     }
     if (msg === null || typeof msg !== "object") return;
     this.lastMessageAt = Date.now();
-    if (msg.error_code !== undefined) {
+    if (msg.error_code != null) {
       this.fail(toSonioxResponseError(msg.error_code));
       return;
     }
@@ -225,7 +234,8 @@ export class SonioxSttAdapter implements SttAdapter {
    * 以降のイベントはすべて無視する。
    *
    * `endsUtterance` は停止のときだけ true。切断・エラーで発話を閉じると、結果を受け取る
-   * 相手がいないまま有料の用語抽出が走る。本文の表示には影響しない。
+   * 相手がいないまま有料の用語抽出が走りやすい（話者の交代で前の発話が閉じ、走ることは残る）。
+   * 本文の表示には影響しない。
    */
   private end(endsUtterance: boolean): void {
     if (this.state === "ended") return;

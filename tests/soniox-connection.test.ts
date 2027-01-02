@@ -171,6 +171,16 @@ test("接続後の認証エラーで reject し、外部の文言を含めない
   assert.deepEqual(log, [], "reject に加えて error / close まで通知している");
 });
 
+test("ヘッダーに使えない文字を含むキーは、再接続しないエラーにする", async (t) => {
+  const s = await server(t);
+  const stt = new SonioxSttAdapter({ apiKey: "a\nb", model: "m", url: s.url });
+  await assert.rejects(stt.start({ keywords: [] }), (e: SttError) => {
+    assert.deepEqual([e instanceof SttError, e.permanent, e.code], [true, true, "invalid_key"]);
+    return true;
+  });
+  await stt.stop();
+});
+
 test("開始前に切断された・応答が無いときは、一時的なエラーで reject する", async (t) => {
   const closing = await server(t, (_f, s) => s.peer().close());
   await assert.rejects(client(t, closing).stt.start({ keywords: [] }), { permanent: false, code: "closed" });
@@ -331,7 +341,7 @@ test("JSON でない・想定外の形の応答では落ちない", async (t) =>
   const { stt, log } = client(t, s);
   await stt.start({ keywords: [] });
   s.peer().send("not json");
-  for (const m of [null, 1, [], {}, { tokens: "x" }, { tokens: [null, 1, {}] }]) s.send(m);
+  for (const m of [null, 1, [], {}, { tokens: "x" }, { tokens: [], error_code: null }, { tokens: [null, 1, {}] }]) s.send(m);
   s.send({ tokens: [fin("はい。")] });
   await until(() => log.includes("F:はい。"), "壊れた応答の後の認識結果");
 });

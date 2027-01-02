@@ -127,6 +127,13 @@ test("半角の ! ? は、すぐ文字が続くなら区切らない", () => {
   assert.deepEqual(brief(a.push([F("!")])), [["Yes!", 0, true]], "応答の最後なら区切る");
 });
 
+test("半角の ! の続きが未確定で見えているなら、次の応答を待つ", () => {
+  const a = new SonioxTokenAssembler();
+  assert.deepEqual(a.push([F("Yahoo"), F("!"), N("ニュース")]).finals, []);
+  assert.deepEqual(texts(a.push([F("ニュースを見た。")])), ["Yahoo!ニュースを見た。"]);
+  assert.deepEqual(texts(a.push([F("本当？"), N("はい")])), ["本当？"], "全角は待たない");
+});
+
 test("別の話者が付いた句読点でも直前に付け、話者の番号を使わない", () => {
   const a = new SonioxTokenAssembler();
   assert.deepEqual(brief(a.push([F("はい"), F("。", "9"), F("次。", "2")])), [
@@ -141,7 +148,11 @@ test("文を出した後に遅れて届いた記号だけで、発話を作ら�
   assert.deepEqual(a.push([F("」", null)]).finals, []);
   assert.deepEqual(a.push([F("。")]).finals, []);
   assert.equal(a.hasPending, false, "時間による区切りで記号だけが出る");
-  assert.deepEqual(brief(a.push([F("次。", "2")])), [["」。次。", 1, true]]);
+  // 次が別の話者なら、その人の発話に混ぜず、直前の話者のものとして出す
+  assert.deepEqual(brief(a.push([F("次。", "2")])), [
+    ["」。", 0, true],
+    ["次。", 1, true],
+  ]);
   // 続きが無いまま終わったら、失わないよう直前の話者で出す
   a.push([F("！", null)]);
   assert.deepEqual(brief(a.flush(true)), [["！", 1, true]]);

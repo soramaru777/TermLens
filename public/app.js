@@ -629,7 +629,7 @@ function connectWs(token, glossary) {
         // 選んでいない会社へ音声を送らない(#71)。sendAudio を立てる前に確かめる
         if (!isSelectedEngine(engine, activeSttProvider)) {
           void endByPermanentError(
-            "選んだ音声認識エンジンで開始できませんでした。音声は送信していません。ページを再読み込みしてください。",
+            "サーバーが選んだものと違う音声認識エンジンで始まったため終了しました。そのエンジンに音声は送信していません。ページを再読み込みしてください。",
           );
           break;
         }

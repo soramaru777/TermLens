@@ -53,7 +53,8 @@ export class SonioxTokenAssembler {
   private shown = "";
   /** Soniox の話者 ID → 0 からの番号。接続ごとに作り直す */
   private speakers = new Map<string, number>();
-  private lastSpeaker: number | undefined;
+  /** 直前に出した発話の話者。まだ出していなければ null（話者不明の undefined と区別する） */
+  private last: { speaker: number | undefined } | null = null;
   /**
    * 前回の発行から受信した確定文字数。**`pending` の長さから計算しない** —
    * 溜める・出すの処理に欠落があったとき、同じ値を写すだけでは検出できない。
@@ -91,7 +92,9 @@ export class SonioxTokenAssembler {
     this.nonFinal = nonFinal;
     // 文末の判定はここでも行う。「？」の直後に「！」や閉じ括弧が同じ応答で届くことがあり、
     // 文末を見た瞬間に出すと、記号だけの発話が残る
-    if (this.pending && this.hasPending && SENTENCE_END.test(this.pending.text)) this.emit(true, finals);
+    // 続きの文字が未確定で見えているなら、後ろに文字がある場合の規則で見る
+    const boundary = /^\S/.test(nonFinal) ? SENTENCE_BREAK : SENTENCE_END;
+    if (this.pending && this.hasPending && boundary.test(this.pending.text)) this.emit(true, finals);
     return this.output(finals);
   }
 
@@ -108,14 +111,20 @@ export class SonioxTokenAssembler {
     const trailing = TRAILING_ONLY.test(text);
     const speaker = trailing ? undefined : this.speakerNumber(token.speaker);
     if (this.pending && !trailing) {
-      // 記号だけが溜まっているなら、次の発話の頭に付ける
-      if (!this.hasPending) this.pending.speaker = speaker;
+      if (!this.hasPending) {
+        // 記号だけが溜まっている。閉じる側の記号は直前の発話の続きなので、話者が変わるなら
+        // 直前の話者で出す。それ以外（空白・開き括弧）は次の発話の頭に付ける
+        const belongsToLast =
+          this.last !== null && this.last.speaker !== speaker && TRAILING_ONLY.test(this.pending.text);
+        if (belongsToLast) this.emit(SENTENCE_END.test(this.pending.text), finals);
+        if (this.pending) this.pending.speaker = speaker;
+      }
       else if (speaker !== this.pending.speaker) this.emit(SENTENCE_END.test(this.pending.text), finals);
       else if (SENTENCE_BREAK.test(this.pending.text)) this.emit(true, finals);
     }
     this.receivedChars += text.length;
     this.receivedVisible += visibleChars(text);
-    this.pending ??= { text: "", speaker: trailing ? this.lastSpeaker : speaker };
+    this.pending ??= { text: "", speaker: trailing ? this.last?.speaker : speaker };
     this.pending.text += text;
     this.pending.startMs ??= token.start_ms;
     this.pending.endMs = token.end_ms ?? this.pending.endMs;
@@ -129,7 +138,7 @@ export class SonioxTokenAssembler {
     if (!this.pending || this.pending.text.trim() === "") return;
     const { text, speaker, startMs, endMs } = this.pending;
     this.pending = null;
-    this.lastSpeaker = speaker;
+    this.last = { speaker };
     finals.push({
       // `words` と `segIndex` は付けない。トークンは Deepgram の word と単位が違い、
       // 語数で調整した表示補正に流すと誤って働く。話者は Soniox が返したまま出す
