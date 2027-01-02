@@ -72,6 +72,7 @@ npm run dev            # http://localhost:8080
 | `OPENAI_API_KEY` | ✅ | 用語抽出・web検索要約に使用 |
 | `DEEPGRAM_API_KEY` | `deepgram`時 | ストリーミング音声認識に使用 |
 | `STT_PROVIDER` | — | `deepgram` / `mock`(既定)。mockはキー・マイク不要のダミー会議再生 |
+| `STT_PROVIDERS` | — | 会議の開始前に選べるエンジン(カンマ区切り)。`STT_PROVIDER` を必ず含める。未設定なら `STT_PROVIDER` の1つだけ。`mock` と実エンジンは混在できない |
 | `LLM_MODEL` | — | 既定 `gpt-5.6-luna`(安価・高速)。`gpt-5.6-terra` / `gpt-5.6-sol` に切替可 |
 | `DEEPGRAM_MODEL` | — | 既定 `nova-3`(keyterm方式)。`nova-2`(keywords方式)に切替可 |
 | `MAX_WEB_SEARCHES` | — | 1カードの検証で許す web 検索の回数。既定 5、`0` で上限なし(計測用) |

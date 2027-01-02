@@ -1151,3 +1151,105 @@ test("診断の2箇所は境界補正の計画を同じ形で受け渡す", () =
     assert.match(body, /\n\s+boundaryPlan,\n\s+islandPlan,\n/, `${name} が boundaryPlan を診断に渡していない`);
   }
 });
+
+// ---- 音声認識エンジンの選択と再接続（#71） ----
+
+/** `connectWs` の `case "<name>"` から次の `case` までを切り出す */
+function messageCase(name: string): string {
+  const body = fnBody("connectWs");
+  const start = body.indexOf(`case "${name}"`);
+  assert.ok(start >= 0, `case "${name}" が見つからない`);
+  return body.slice(start, body.indexOf("\n      case ", start + 1));
+}
+
+/**
+ * **会議の途中で送信先の会社が変わらないこと。** 再接続のたびに設定を読み直すと、
+ * 別タブで設定を変えただけで、続きの音声が別の会社へ流れる。
+ */
+test("エンジンは開始時に1回だけ決め、接続は常にその値を送る", () => {
+  assert.equal(CODE.split("activeSttProvider = ").length - 1, 2, "宣言と開始時以外で代入している");
+  assert.match(CODE, /resetSessionState\(\);\s*activeSttProvider = getSttProvider\(\)\.id;/);
+  const connect = fnBody("connectWs");
+  assert.match(connect, /sttProvider: activeSttProvider,/);
+  assert.doesNotMatch(connect, /getSttProvider\(|termlens\.sttProvider/, "接続時に設定を読み直している");
+});
+
+test("マイクを省くかどうかは、選んだエンジンで決める", () => {
+  assert.match(CODE, /if \(activeSttProvider !== "mock"\)/);
+  assert.doesNotMatch(CODE, /serverInfo\?\.sttProvider/, "サーバーの既定で判定している");
+});
+
+test("開始ボタンは選択肢を取得するまで押せない", () => {
+  assert.match(HTML, /<button id="start-btn"[^>]*\sdisabled>/);
+  const info = CODE.slice(
+    CODE.indexOf("async function loadServerInfo"),
+    CODE.indexOf("function showLive"),
+  );
+  const ok = info.indexOf("startBtn.disabled = false");
+  assert.ok(ok > info.indexOf("options.length === 0"), "選択肢を確かめる前に押せる");
+  assert.ok(ok < info.indexOf("catch (err)"), "取得に失敗しても押せる");
+  assert.match(info.slice(info.indexOf("catch (err)")), /showError\(/, "取得失敗の理由が出ない");
+  // PWA には再読み込みボタンが無いので、復帰したら取り直す
+  assert.match(info, /addEventListener\("online", \(\) => loadServerInfo\(\)\)/);
+});
+
+test("送信先はホームに常時出て、設定画面で選べる", () => {
+  const home = HTML.slice(HTML.indexOf('id="home"'), HTML.indexOf('id="settings"'));
+  assert.match(home, /id="stt-provider-current"/);
+  assert.match(HTML, /<select id="stt-provider"><\/select>/, "選択肢が HTML にベタ書きされている");
+  assert.match(fnBody("showHome"), /refreshSttProvider\(\)/);
+});
+
+test("STT だけが切れたら WS を閉じて再接続に乗せる（停止中・終了後は閉じない）", () => {
+  assert.match(messageCase("status"), /if \(!stopping && !finished\) sock\.close\(\);/);
+});
+
+test("恒久的な STT エラーでは再接続せずに終える。llm_error では終えない", () => {
+  const error = messageCase("error");
+  assert.match(
+    error,
+    /msg\.permanent &&\s*\(msg\.code === "stt_error" \|\| msg\.code === "bad_request"\) &&\s*!stopping &&\s*!finished/,
+  );
+  const end = CODE.slice(
+    CODE.indexOf("async function endByPermanentError"),
+    CODE.indexOf("function scheduleReconnect"),
+  );
+  assert.match(end, /if \(everReady\) \{\s*showErrorBanner\(message\);\s*await finish\(/);
+  // releaseCapture() が ws を外すので、続く stt_closed / close では再接続に入らない
+  assert.match(end, /await releaseCapture\(\);\s*showHome\(\);\s*showError\(message\);/);
+  assert.match(end, /startBtn\.disabled = false/);
+  assert.doesNotMatch(end, /scheduleReconnect|connectWs/);
+});
+
+/**
+ * トークンが不正ならサーバーは WS を開く前に 401 で拒む。`everReady` で判定すると、
+ * STT の開始に失敗して再接続している間の回線断まで「トークンを確認して」と表示される。
+ */
+test("認証失敗の判定は、接続が一度も開いていないことで行う", () => {
+  assert.match(fnBody("connectWs"), /!everOpened && e\.code === 1006/);
+  assert.match(fnBody("resetSessionState"), /everOpened = false/);
+});
+
+test("再接続の印は、一度始まった会議が再開したときだけ入れる", () => {
+  const ready = messageCase("ready");
+  const judge = ready.indexOf("const resumed = everReady && reconnectAttempt > 0;");
+  assert.ok(judge >= 0);
+  assert.ok(judge < ready.indexOf("everReady = true"), "everReady を立てた後に判定している");
+  assert.match(ready, /if \(resumed\) \{\s*finalLines\.push\(\{ type: "reconnect"/);
+});
+
+test("切断前の途中表示は、再接続と終了で消す", () => {
+  assert.match(messageCase("ready"), /interimText\.textContent = ""/);
+  const finish = CODE.slice(CODE.indexOf("async function finish("), CODE.indexOf("async function cleanupAudio"));
+  assert.match(finish, /interimText\.textContent = ""/);
+});
+
+test("エンジン情報は検証して持ち、保存・復元し、次の会議へ持ち越さない", () => {
+  assert.match(messageCase("ready"), /sttEngine = normalizeSttEngine\(msg\.stt\)/);
+  assert.match(fnBody("buildSessionSnapshot"), /\bsttEngine,/);
+  assert.match(CODE, /sttEngine = normalizeSttEngine\(session\.sttEngine\)/);
+  assert.match(fnBody("resetSessionState"), /sttEngine = null/);
+  for (const fn of ["renderDiagnostics", "buildDiagnosticsMd"]) {
+    assert.match(fnBody(fn), /\bsttEngine,/, `${fn} がエンジン情報を渡していない`);
+  }
+});

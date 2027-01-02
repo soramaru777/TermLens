@@ -17,6 +17,7 @@ import {
   trackSettingRows,
   fmtElapsed,
   speakerDiagRows,
+  sttEngineRows,
   textIntegrityRows,
   textIntegrityStageRows,
   textIntegrityVerdict,
@@ -252,6 +253,8 @@ const MD_ARGS = {
   // #46 のセクションは既定では出さない（発話が1件も無い＝収音だけの診断）
   speakerStats: collectSpeakerStats([]),
   expectedSpeakers: "auto",
+  // #71 のエンジン情報。既定では分からない状態
+  sttEngine: null,
   sttInfo: null,
   // #55 の境界平滑化。既定では**計画を渡していない**状態（節ごと出ない）を表す
   boundaryPlan: null,
@@ -341,6 +344,7 @@ const SPEAKER_MD_ARGS = {
     line(2, 2, 4, 1_200_000),
   ]),
   expectedSpeakers: "2",
+  sttEngine: { id: "deepgram", label: "Deepgram", model: "nova-3" },
   sttInfo: {
     model: { name: "nova-3", version: "2025-01-01.0", arch: "nova-3" },
     diarizer: { arch: "v1", modelUuid: "e1c2f6d0-0000-0000-0000-000000000000" },
@@ -1094,8 +1098,12 @@ const INTEGRITY = (over: Record<string, unknown> = {}) => ({
 /** クライアント側で数えた③④。既定は「全段一致」。 */
 const CLIENT_CHARS = { chars: 1210, visible: 1180 };
 
+const DEEPGRAM = { id: "deepgram", label: "Deepgram", model: "nova-3" };
+const SONIOX = { id: "soniox", label: "Soniox", model: "stt-rt-v6" };
+
 const integrityArgs = (over: Record<string, unknown> = {}) => ({
   ...MD_ARGS,
+  sttEngine: DEEPGRAM,
   textIntegrity: INTEGRITY(),
   receivedChars: CLIENT_CHARS,
   displayedChars: CLIENT_CHARS,
@@ -1141,6 +1149,7 @@ test("全段一致なら「欠落なし・分割位置による」と言い切�
  */
 test("判定文に Markdown の記号を混ぜない（画面パネルにそのまま出るため）", () => {
   const rows = textIntegrityStageRows({
+    engine: DEEPGRAM,
     integrity: INTEGRITY({ splitVisible: 1176 }),
     received: { chars: 1206, visible: 1176 },
     displayed: { chars: 1206, visible: 1176 },
@@ -1251,6 +1260,7 @@ test("テキスト完全性を足しても「会話本文と音声は含みま�
 /** **画面パネルと Markdown は同じ行データから描く**（#46 からの規則） */
 test("画面パネルにもテキスト完全性の行が出る", () => {
   const rows = textIntegrityRows({
+    engine: DEEPGRAM,
     integrity: INTEGRITY(),
     received: CLIENT_CHARS,
     displayed: CLIENT_CHARS,
@@ -1267,9 +1277,58 @@ test("画面パネルにもテキスト完全性の行が出る", () => {
 
 test("画面パネルも text_integrity が無ければ行を出さない", () => {
   assert.deepEqual(
-    textIntegrityRows({ integrity: null, received: CLIENT_CHARS, displayed: CLIENT_CHARS }),
+    textIntegrityRows({ engine: null, integrity: null, received: CLIENT_CHARS, displayed: CLIENT_CHARS }),
     [],
   );
+});
+
+// ---- 音声認識エンジンの表示名（#71） ----
+
+test("エンジン名と設定上のモデルが診断の冒頭に出る", () => {
+  const md = buildDiagnosticsMarkdown({ ...MD_ARGS, sttEngine: DEEPGRAM });
+  assert.match(md, /- 音声認識エンジン: Deepgram\n- モデル（設定値）: nova-3/);
+});
+
+test("Soniox の診断に Deepgram の名前が一切出ない", () => {
+  const md = buildDiagnosticsMarkdown({
+    ...SPEAKER_MD_ARGS,
+    sttEngine: SONIOX,
+    sttInfo: null,
+    textIntegrity: INTEGRITY(),
+    receivedChars: CLIENT_CHARS,
+    displayedChars: CLIENT_CHARS,
+  });
+  assert.doesNotMatch(md, /deepgram/i);
+  assert.match(md, /- 音声認識エンジン: Soniox/);
+  assert.match(md, /- 話者分離: 有効（モデル情報の提供なし）/);
+  assert.match(md, /\| ① Soniox final \|/);
+  // 画面パネルは別の関数から組むので、そちらも見る
+  const panel = [
+    ...sttEngineRows(SONIOX),
+    ...speakerDiagRows({ ...SPEAKER_MD_ARGS, sttEngine: SONIOX, sttInfo: null }),
+    ...textIntegrityRows({
+      engine: SONIOX,
+      integrity: INTEGRITY(),
+      received: CLIENT_CHARS,
+      displayed: CLIENT_CHARS,
+    }),
+  ];
+  assert.doesNotMatch(JSON.stringify(panel), /deepgram/i);
+});
+
+test("エンジンが分からない保存データでは、特定の会社名を名乗らない", () => {
+  const md = buildDiagnosticsMarkdown({
+    ...SPEAKER_MD_ARGS,
+    sttEngine: null,
+    sttInfo: null,
+    textIntegrity: INTEGRITY(),
+    receivedChars: CLIENT_CHARS,
+    displayedChars: CLIENT_CHARS,
+  });
+  assert.doesNotMatch(md, /deepgram|soniox/i);
+  assert.match(md, /- 音声認識エンジン: \(取得できませんでした\)/);
+  assert.match(md, /- diarizer: \(取得できませんでした\)/);
+  assert.match(md, /\| ① STT final \|/);
 });
 
 // ---- 表示補正（speaker boundary、#55） ----

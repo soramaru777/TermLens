@@ -39,3 +39,5 @@ if (process.env.RUN_LLM_EVAL !== "1" || !process.env.OPENAI_API_KEY) {
 // `Session` を組み立てるテストが実 Deepgram へ WS 接続しに行き、キーの有無で結果が変わる。
 // **決定的テストは外部に繋がない**ので mock に倒す（`src/config.ts` が読む前に入れる）。
 process.env.STT_PROVIDER = "mock";
+// `.env` に選択肢(#71)が書いてあると mock と混在して起動時に落ちるので、一緒に空へ倒す。
+process.env.STT_PROVIDERS = "";

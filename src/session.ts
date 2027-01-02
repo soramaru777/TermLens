@@ -6,6 +6,8 @@ import { ExtractionScheduler } from "./extract/scheduler.js";
 import { UtteranceBuilder } from "./stt/utterance.js";
 import { SplitIntegrity } from "./stt/integrity.js";
 import type { ClientMessage, ServerMessage } from "./protocol.js";
+import { toSttError } from "./stt/errors.js";
+import type { SttProviderInfo } from "./stt/providers.js";
 import { config } from "./config.js";
 
 /**
@@ -17,10 +19,25 @@ function toStringArray(value: unknown): string[] {
   return value.filter((v): v is string => typeof v === "string");
 }
 
-function createSttAdapter(): SttAdapter {
-  return config.sttProvider === "deepgram"
-    ? new DeepgramSttAdapter()
-    : new MockSttAdapter();
+function createSttAdapter({ id }: SttProviderInfo): SttAdapter {
+  switch (id) {
+    case "mock":
+      return new MockSttAdapter();
+    case "deepgram":
+      return new DeepgramSttAdapter();
+    case "soniox":
+      // `parseSttProviders()` が起動時に弾くので、ここへは来ない
+      throw new Error("soniox adapter is not available");
+  }
+}
+
+/**
+ * 会議で使うエンジンを決める(#71)。省略時だけ既定を使い、**無効な値は undefined を返す**。
+ * 既定へ読み替えると、利用者が選んだのと違う会社へ音声を送ることになる。
+ */
+function resolveSttProvider(requested: unknown): SttProviderInfo | undefined {
+  const id = requested === undefined ? config.sttProvider : requested;
+  return config.sttProviders.find((p) => p.id === id);
 }
 
 /**
@@ -29,6 +46,11 @@ function createSttAdapter(): SttAdapter {
  */
 export class Session {
   private stt: SttAdapter | null = null;
+  /**
+   * 停止の完了を待っている STT(#71)。**この間に届く最後の final を受け取るためだけに持つ。**
+   * `this.stt` を残したまま待つと、停止直後の `start` が「already started」で弾かれる。
+   */
+  private drainingStt: SttAdapter | null = null;
   /** stop 待機中に新しい STT が始まったかを見分けるための世代番号。 */
   private sttGeneration = 0;
   private scheduler: ExtractionScheduler | null = null;
@@ -83,10 +105,21 @@ export class Session {
       // WS 越しの入力なので実行時の型は保証されない。配列であることだけでなく
       // 要素が文字列であることまで見る。文字列以外が混ざると normalizeTerm の
       // term.normalize() で例外になり、プロセスごと落ちて他のセッションも巻き込む
-      void this.start(toStringArray(msg.glossary), toStringArray(msg.shownTerms)).catch((err) => {
+      void this.start(
+        toStringArray(msg.glossary),
+        toStringArray(msg.shownTerms),
+        msg.sttProvider,
+      ).catch((err) => {
         // 1 セッションの失敗でサーバー全体を落とさない
         console.error("[session] start failed:", err);
-        this.send({ type: "error", code: "bad_request", message: "セッションを開始できませんでした。" });
+        // permanent: クライアントに WS を閉じさせる(作りかけの資源は teardown が片付ける)。
+        // 付けないと、マイクを掴んだまま始まらない会議で止まる(#71)
+        this.send({
+          type: "error",
+          code: "bad_request",
+          message: "セッションを開始できませんでした。",
+          permanent: true,
+        });
       });
     } else if (msg.type === "stop") {
       void this.stopSession().catch((err) => {
@@ -95,9 +128,24 @@ export class Session {
     }
   }
 
-  private async start(glossary: string[], shownTerms: string[] = []): Promise<void> {
+  private async start(
+    glossary: string[],
+    shownTerms: string[],
+    requestedProvider: unknown,
+  ): Promise<void> {
     if (this.stt) {
       this.send({ type: "error", code: "bad_request", message: "already started" });
+      return;
+    }
+    const provider = resolveSttProvider(requestedProvider);
+    if (!provider) {
+      this.send({
+        type: "error",
+        code: "bad_request",
+        message:
+          "選択した音声認識エンジンは利用できません。ページを再読み込みして、設定で選び直してください。",
+        permanent: true,
+      });
       return;
     }
     const scheduler = new ExtractionScheduler(
@@ -138,15 +186,23 @@ export class Session {
     const builder = new UtteranceBuilder((u) => scheduler.addUtterance(u.text));
     this.builder = builder;
 
-    const stt = createSttAdapter();
+    const stt = createSttAdapter(provider);
     const generation = ++this.sttGeneration;
     this.stt = stt;
     // stop -> start が短時間に続くと、停止済みアダプタの start() 完了や
     // キュー済みイベントが新しいセッション開始後に届くことがある。
-    // フィールド上の現行アダプタと世代が一致する間だけクライアントへ中継する。
-    const isCurrent = () => this.stt === stt && this.sttGeneration === generation;
+    // 世代が一致する間だけクライアントへ中継する。
+    //
+    // **判定は2つに分ける(#71)。** 停止を待つ間も、エンジンは残りの final を返してくる。
+    // 認識結果まで isActive で見ると停止直前の発話が丸ごと消え、逆に error / close まで
+    // 受け付けると正常な停止が切断として扱われる。
+    const isActive = () => this.stt === stt && this.sttGeneration === generation;
+    const acceptsResults = () =>
+      !this.closed &&
+      this.sttGeneration === generation &&
+      (this.stt === stt || this.drainingStt === stt);
     stt.onTranscript((e) => {
-      if (!isCurrent()) return;
+      if (!acceptsResults()) return;
       this.send({
         type: "transcript",
         text: e.text,
@@ -164,7 +220,7 @@ export class Session {
       if (e.isFinal) builder.addFinal(e);
     });
     stt.onUtteranceEnd(() => {
-      if (isCurrent()) builder.utteranceEnd();
+      if (acceptsResults()) builder.utteranceEnd();
     });
     // final ごとに累計へ足して、そのまま送る(#52)。
     //
@@ -175,7 +231,7 @@ export class Session {
     // 文字数だけ」という主張は、型に書き・ここにも書くまで進まないと外へ出ないという
     // 2層で守る
     stt.onSplitDiag((diag) => {
-      if (!isCurrent()) return;
+      if (!acceptsResults()) return;
       this.integrity.add(diag);
       const s = this.integrity.snapshot();
       this.send({
@@ -201,17 +257,15 @@ export class Session {
     // (`toSttInfo()` の採用リストと合わせて2層。`diagnostics.js` の `TRACK_KEYS` が
     // `pickTrackSettings()` と `trackSettingRows()` の2層で守っているのと同じ密度にする)
     stt.onSttInfo((info) => {
-      if (isCurrent()) {
+      if (acceptsResults()) {
         this.send({ type: "stt_info", model: info.model, diarizer: info.diarizer });
       }
     });
     stt.onError((err) => {
-      if (!isCurrent()) return;
-      console.error("[session] STT error:", err);
-      this.send({ type: "error", code: "stt_error", message: err.message });
+      if (isActive()) this.failStt(err);
     });
     stt.onClose(() => {
-      if (isCurrent()) this.send({ type: "status", state: "stt_closed" });
+      if (isActive()) this.failStt();
     });
 
     this.send({ type: "status", state: "stt_connecting" });
@@ -219,16 +273,46 @@ export class Session {
       await stt.start({ keywords: glossary });
       // start 待機中に stopSession() がこのアダプタを外していたら、旧セッションの
       // stt_open / ready を送らない。送ると新セッションが準備前に音声送信を始める。
-      if (!isCurrent()) return;
+      if (!isActive()) return;
       this.send({ type: "status", state: "stt_open" });
-      this.send({ type: "ready" });
+      this.send({ type: "ready", stt: provider });
     } catch (err) {
       // 停止済みの start が遅れて失敗しても、新しいセッションへエラーを混ぜない。
-      if (!isCurrent()) return;
-      console.error("[session] STT start failed:", err);
-      this.stt = null;
-      this.send({ type: "error", code: "stt_error", message: (err as Error).message });
+      // onError で処理済みの失敗が reject でも届いたときも、ここで止まる。
+      if (isActive()) this.failStt(err);
     }
+  }
+
+  /**
+   * 動いている STT が使えなくなったときの後始末(#71)。error・close・開始失敗のすべてがここを通る。
+   * **呼ぶ前に `isActive()` を確かめること。** フィールドを先に外すので、続けて届く
+   * close は現行扱いにならず、二重には処理されない。
+   *
+   * 別のエンジンへは切り替えない。`stt_closed` を受けたクライアントが WS ごと張り直し、
+   * 同じエンジンで `start` を送り直す(恒久エラーなら張り直さずに終わる)。
+   */
+  private failStt(err?: unknown): void {
+    const { stt, scheduler, builder } = this;
+    this.stt = null;
+    this.scheduler = null;
+    this.builder = null;
+    // teardown() と同じく flush しない。クライアントは直後に WS を閉じるので、
+    // ここで抽出を回しても結果は届かず、LLM の費用だけが再接続のたびに掛かる
+    builder?.stop();
+    scheduler?.stop();
+    if (err !== undefined) {
+      const { userMessage, permanent, code } = toSttError(err);
+      console.error("[session] STT failed:", { code, permanent });
+      this.send({
+        type: "error",
+        code: "stt_error",
+        message: userMessage,
+        ...(permanent ? { permanent } : {}),
+      });
+    }
+    // 必ず最後。クライアントはこれを合図に WS を閉じる
+    this.send({ type: "status", state: "stt_closed" });
+    void stt?.stop().catch(() => {});
   }
 
   /**
@@ -248,23 +332,33 @@ export class Session {
     const generation = this.sttGeneration;
     const scheduler = this.scheduler;
     const builder = this.builder;
+    // 停止待ちの間に stop がもう一度届いても、待っている STT を null で上書きしない
+    if (stt) this.drainingStt = stt;
     this.stt = null;
     this.scheduler = null;
     this.builder = null;
     if (stt) {
       await stt.stop().catch(() => {});
+      // 待っている間に次の停止が始まっていたら、そちらの分は外さない
+      if (this.drainingStt === stt) this.drainingStt = null;
       // onClose は停止前に this.stt を外すため旧イベント扱いで抑止される。
       // 代わりに、この stop の待機中に次世代 STT が始まっていない場合だけ正常終了を通知する。
       if (this.stt === null && this.sttGeneration === generation) {
         this.send({ type: "status", state: "stt_closed" });
       }
     }
+    // 待っている間に WS が閉じた。結果の送り先が無いので、有料の抽出を始めない
+    if (this.closed) {
+      builder?.stop();
+      scheduler?.stop();
+      return;
+    }
     // builder → scheduler の順。逆にすると、未確定の発話がスケジューラに届く前に
     // バッファが処理されて最後の発話を取りこぼす
     builder?.flush();
     // flush 済みなので、以降に遅れて届く final でタイマーを張り直させない
     builder?.stop();
-    if (scheduler) await scheduler.flush().catch(() => {});
+    if (scheduler) await scheduler.flush(() => !this.closed).catch(() => {});
   }
 
   private async teardown(): Promise<void> {

@@ -1,6 +1,7 @@
 import WebSocket from "ws";
 import type { SplitDiag, SttAdapter, SttInfo, TranscriptEvent, TranscriptWord } from "./types.js";
 import { buildFinalEvents } from "./split.js";
+import { toDeepgramError } from "./errors.js";
 import { config } from "../config.js";
 
 const KEEPALIVE_INTERVAL_MS = 5000;
@@ -165,6 +166,9 @@ export class DeepgramSttAdapter implements SttAdapter {
   private closeCb: (() => void) | null = null;
   private stopping = false;
 
+  /** `endpoint` はテストがローカルサーバーへ向けるためのもの */
+  constructor(private readonly endpoint = "wss://api.deepgram.com/v1/listen") {}
+
   async start(opts: { keywords: string[] }): Promise<void> {
     const params = new URLSearchParams({
       model: config.deepgramModel,
@@ -208,7 +212,7 @@ export class DeepgramSttAdapter implements SttAdapter {
       if (useKeyterm) params.append("keyterm", term);
       else params.append("keywords", `${term}:2`);
     }
-    const url = `wss://api.deepgram.com/v1/listen?${params.toString()}`;
+    const url = `${this.endpoint}?${params.toString()}`;
 
     await new Promise<void>((resolve, reject) => {
       const ws = new WebSocket(url, {
@@ -265,8 +269,9 @@ export class DeepgramSttAdapter implements SttAdapter {
       });
 
       ws.on("error", (err) => {
-        if (this.ws === ws && !this.stopping) this.errorCb?.(err as Error);
-        reject(err as Error);
+        const sttErr = toDeepgramError(err);
+        if (this.ws === ws && !this.stopping) this.errorCb?.(sttErr);
+        reject(sttErr);
       });
 
       ws.on("close", () => {

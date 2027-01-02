@@ -29,11 +29,17 @@
         </div>
       </div>
       <p class="sub">会議の会話をリアルタイムに文字起こしし、専門用語を自動解説します。</p>
-      <button id="start-btn" class="primary">開始</button>
+      <!-- 選べる音声認識エンジンをサーバーから取得するまで押せない(#71) -->
+      <button id="start-btn" class="primary" disabled>開始</button>
       <p id="home-error" class="error" hidden></p>
     </div>
 
     <footer class="home-footer">
+      <!-- 会議の音声をどの会社へ送るかは、開始前に必ず見える場所に出す(#71) -->
+      <button id="stt-provider-row" class="row-link">
+        <span>音声認識</span>
+        <span class="row-value"><span id="stt-provider-current">確認中…</span> ›</span>
+      </button>
       <!-- 収音モードはホームに常時出す。設定画面を開かないと分からないと、
            前回スピーカー収音で使った設定のまま対面会議を始めてしまう(#26) -->
       <button id="capture-mode-row" class="row-link">
@@ -64,6 +70,11 @@
       <textarea id="glossary" rows="10" placeholder="例)&#10;田中太郎&#10;Kubernetes&#10;RAG"></textarea>
       <p class="hint">参加者名・社名・専門用語を入れると、音声認識の段階で精度が上がります。</p>
 
+      <label for="stt-provider">音声認識エンジン</label>
+      <!-- 選択肢はサーバーが有効にしているものだけを app.js が組み立てる -->
+      <select id="stt-provider"></select>
+      <p id="stt-provider-hint" class="hint"></p>
+
       <label for="capture-mode">収音モード</label>
       <!-- 選択肢は capture-mode.js の CAPTURE_MODES から app.js が組み立てる
            (ここに文言を書き写すと定義が2箇所になる) -->
@@ -74,7 +85,7 @@
       <!-- 選択肢は speaker-stats.js の EXPECTED_SPEAKER_OPTIONS から app.js が組み立てる
            (ここに文言を書き写すと定義が2箇所になる) -->
       <select id="expected-speakers"></select>
-      <p class="hint">Deepgram に話者数を指定するものではありません。診断で実際に検出された話者数と比べるためだけに使います。</p>
+      <p class="hint">音声認識サービスに話者数を指定するものではありません。診断で実際に検出された話者数と比べるためだけに使います。</p>
 
       <label class="checkbox-row"><input id="persist-toggle" type="checkbox"> 会議の内容をこの端末に保存する</label>
       <p class="hint">音声は保存されません。保存から24時間で自動的に削除されます。</p>

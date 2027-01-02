@@ -9,7 +9,7 @@ sources:
   - https://github.com/soramaru777/TermLens/issues/65
 related: [[termlens-stt-pipeline]], [[termlens-term-extraction]], [[termlens-deployment]], [[termlens-architecture]], [[termlens-testing]]
 confidence: high
-updated: 2026-11-09
+updated: 2027-01-02
 ---
 
 # TermLens の課題と次の優先順位
@@ -453,6 +453,16 @@ updated: 2026-11-09
 > 4. 追加 API 呼び出し数（`VerifyTally.rematchChecked`）を確認し、想定（現状の Stage 2
 >    呼び出し数に対して数％〜十数％の増分）と合っているか照合する
 >
+### STT の切断・停止時の末尾を実接続で確かめていない（#71）
+
+停止時の末尾の受け取りと、STT だけが切れたときの再接続は、STT を差し替えた決定的テストと
+デスクトップの Chromium で確認した。次は未検証。
+
+- 実際の Deepgram で、停止後に届く final が表示されること
+- 実際の Deepgram の 401 / 402 / 403 で、理由が表示され再接続しないこと
+- iPad Safari で、STT の切断から再接続までマイクが生きたままであること
+- エンジンの切り替え（選択肢が2つになる Soniox の追加後に行う）
+
 ### 候補一致の効果が未計測（#42）
 
 > 2026-09-02 追記。実装は入れたが、**効果を1度も測っていない**。
@@ -513,7 +523,7 @@ updated: 2026-11-09
 >   再送は既存の `open` ハンドラがそのまま行うので、再接続専用の送信コードは不要だった
 > - 送信の再開は既存の `case "ready":`（`sendAudio = true`）に乗せている。再接続用に
 >   別の合図を用意する必要はなかった
-> - **認証失敗の分岐（`!everReady && 1006`）と、停止操作中・`finished` 後は再接続しない。**
+> - **認証失敗の分岐（`!everReady && 1006`。#71 で `!everOpened` に変更）と、停止操作中・`finished` 後は再接続しない。**
 >   当初は「1006 かつ文字起こしが空」で判定していたが、無音のまま回線が切れた場合に
 >   正常な接続でも「トークンを確認してください」と誤表示する問題があったため、判定材料を
 >   「`ready` を一度でも受け取ったか（`everReady`）」に変更した。`ready` はサーバーがトークンを

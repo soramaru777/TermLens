@@ -277,6 +277,8 @@ export class ExtractionScheduler {
   private context = new ContextWindow();
   private lastRunAt = Date.now();
   private running = false;
+  /** 定期発火で動いている抽出。`flush()` が終わりを待つために持つ(#71) */
+  private inflight: Promise<void> | null = null;
   private stopped = false;
   /** 清書(検証)を打ち切ったか。残高切れ・恒久エラーで立てる。抽出は別に判定する */
   private verifyDisabled = false;
@@ -371,10 +373,18 @@ export class ExtractionScheduler {
     this.maybeRun();
   }
 
-  /** 停止時に残りバッファを処理する */
-  async flush(): Promise<void> {
-    if (!this.disabled) await this.run();
+  /**
+   * 停止時に残りバッファを処理する。
+   *
+   * **実行中の抽出があれば、終わるのを待ってから回す**(#71)。`run()` は直列化のため
+   * 実行中なら何もせず戻るので、待たないと停止直前の発話がバッファに残ったまま捨てられる。
+   *
+   * @param wanted 結果の送り先がまだあるか。待っている間に無くなっていれば抽出しない
+   */
+  async flush(wanted: () => boolean = () => true): Promise<void> {
     this.stop();
+    await this.inflight;
+    if (wanted()) await this.run();
   }
 
   stop(): void {
@@ -413,7 +423,7 @@ export class ExtractionScheduler {
     if (this.running || this.stopped || this.disabled || this.buffer.length === 0) return;
     const waited = Date.now() - this.lastRunAt;
     if (this.buffer.length >= MIN_CHARS || waited >= MAX_WAIT_MS) {
-      void this.run();
+      this.inflight = this.run();
     }
   }
 
