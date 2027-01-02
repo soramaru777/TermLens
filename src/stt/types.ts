@@ -120,6 +120,11 @@ export interface SttAdapter {
   /** 16kHz mono PCM16 LE の音声チャンク */
   sendAudio(chunk: Buffer): void;
   stop(): Promise<void>;
+  /**
+   * 停止したとき、残りの処理が終わった知らせを受け取れたか。時間切れ・切断なら false。
+   * 会議の動作には影響しない。比較評価（`src/eval/stt-live/`）が欠けた結果を見分けるために使う。
+   */
+  readonly endedCleanly?: boolean;
   onTranscript(cb: (e: TranscriptEvent) => void): void;
   /**
    * 発話終端の補助シグナル（Deepgram の `UtteranceEnd`）。

@@ -59,6 +59,7 @@ export class SonioxSttAdapter implements SttAdapter {
   /** 停止時に「もう結果は来ない」を知らせる */
   private drained: (() => void) | null = null;
   private stopPromise: Promise<void> | null = null;
+  endedCleanly = false;
   private startTimer: NodeJS.Timeout | null = null;
   private pingTimer: NodeJS.Timeout | null = null;
   private settleTimer: NodeJS.Timeout | null = null;
@@ -203,7 +204,10 @@ export class SonioxSttAdapter implements SttAdapter {
   }
 
   private onFinished(): void {
-    if (this.drained) this.drained();
+    if (this.drained) {
+      this.endedCleanly = true;
+      this.drained();
+    }
     // 頼んでいないのに終わった。以降の音声は認識されないので切断として扱う
     else this.onSocketClose();
   }

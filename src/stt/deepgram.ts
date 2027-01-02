@@ -168,6 +168,7 @@ export class DeepgramSttAdapter implements SttAdapter {
   private errorCb: ((err: Error) => void) | null = null;
   private closeCb: (() => void) | null = null;
   private stopping = false;
+  endedCleanly = false;
 
   /** `endpoint` はテストがローカルサーバーへ向けるためのもの */
   constructor(private readonly endpoint = "wss://api.deepgram.com/v1/listen") {}
@@ -259,6 +260,9 @@ export class DeepgramSttAdapter implements SttAdapter {
             // 発行できないが（空 transcript は送らない）、終端シグナルまで捨てると
             // 確定契機が1つ黙って消えるので、境界としてだけ伝える
             if (msg.speech_final === true && events.length === 0) this.utteranceEndCb?.();
+          } else if (msg.type === "Metadata") {
+            // CloseStream の後、残りの結果を返し終えると届く
+            if (this.stopping) this.endedCleanly = true;
           } else if (msg.type === "UtteranceEnd") {
             // テキストを持たない境界シグナル。`last_word_end` は今は使わない。
             // Deepgram は UtteranceEnd が対応する final より先に届きうるとしており、

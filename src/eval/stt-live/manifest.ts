@@ -13,6 +13,8 @@ export const SAMPLE_RATE = 16_000;
 const BYTES_PER_SEC = SAMPLE_RATE * 2;
 /** 対応付けをビットで持つための上限。Soniox の話者数の上限と同じ */
 const MAX_SPEAKERS = 15;
+/** Deepgram の keyterm の上限。別に合計 500 トークンの上限もあるが、数え方は公開されていない */
+const MAX_KEYWORDS = 100;
 
 export const ENGINES = ["deepgram", "soniox"] as const;
 export type Engine = (typeof ENGINES)[number];
@@ -21,7 +23,8 @@ const seconds = z.number().nonnegative();
 const usd = z.number().nonnegative();
 /** 1時間あたりの単価（米ドル）。料金に含まれない項目は省く */
 const pricingSchema = z.strictObject({
-  audio: usd,
+  /** 0 は書き換え忘れとみなす */
+  audio: z.number().positive(),
   diarization: usd.optional(),
   terms: usd.optional(),
   /** 出力文字のトークン課金。1時間分に換算した額 */
@@ -83,10 +86,15 @@ export function assertOutsideRepo(target: string, label: string): void {
   }
 }
 
+/** ミリ秒に丸める。引き算の誤差で、接する発話が重なったことになるのを防ぐ */
+const toMs = (sec: number) => Math.round(sec * 1000) / 1000;
+
 const invalid = (where: string) =>
   new EvalInputError(`マニフェストの項目を確認してください: ${where}`);
 
-export function loadManifest(manifestPath: string): EvalInput {
+export function loadManifest(target: string): EvalInput {
+  // 判定と読み込みで同じパスを使う。`リンク/..` は文字の上とファイルシステムとで指す先が違う
+  const manifestPath = path.resolve(target);
   assertOutsideRepo(manifestPath, "マニフェスト");
   let raw: unknown;
   try {
@@ -137,8 +145,8 @@ export function loadManifest(manifestPath: string): EvalInput {
     }
     segments.push({
       ...s,
-      startSec: s.startSec - range.startSec,
-      endSec: s.endSec - range.startSec,
+      startSec: toMs(s.startSec - range.startSec),
+      endSec: toMs(s.endSec - range.startSec),
     });
   });
   if (normalizeText(referenceText(segments)) === "") {
@@ -150,6 +158,9 @@ export function loadManifest(manifestPath: string): EvalInput {
   // 片方だけ用語が省かれると、用語集の差が認識の差に見える
   const { terms: keywords, dropped } = toSonioxTerms(m.keywords);
   if (dropped > 0) throw new EvalInputError("keywords が Soniox の上限を超えています。減らしてください。");
+  if (keywords.length > MAX_KEYWORDS) {
+    throw new EvalInputError(`keywords は ${MAX_KEYWORDS} 語までです（Deepgram の上限）。`);
+  }
   return {
     pcm,
     durationSec: pcm.length / BYTES_PER_SEC,

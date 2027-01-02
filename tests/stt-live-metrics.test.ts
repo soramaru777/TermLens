@@ -139,6 +139,33 @@ test("話者: 両社とも、語の間が 300ms までなら同じ発話とし�
   }
 });
 
+test("話者: 同じ時刻の結果なら、final の分け方が違っても同じ集計になる", () => {
+  const units = [
+    { start: 0, end: 0.4 },
+    { start: 0.65, end: 1 }, // 250ms 空き
+  ];
+  const final = (spans: typeof units, speaker = 0): Arrival => ({
+    event: { text: "あ", isFinal: true, speaker, spans },
+    atSec: 1,
+    afterStop: false,
+  });
+  const one = scoreSpeakers([ref("a", 0, 1)], [final(units)]);
+  const two = scoreSpeakers([ref("a", 0, 1)], units.map((u) => final([u])));
+  assert.deepEqual(two, one);
+  assert.equal(two.single.correctSec, 1);
+  // 間に別の話者が入っていれば、つながない
+  const b = { start: 0.45, end: 0.5 };
+  const split = scoreSpeakers([ref("a", 0, 1)], [final([units[0]]), final([b], 1), final([units[1]])]);
+  assert.equal(split.single.missedSec, 0.2);
+});
+
+test("直前の発話の結果がわずかに触れただけで、相槌を確定・誤帰属と数えない", () => {
+  const segments = [ref("a", 0, 1), back("b", 1, 1.2)];
+  const touching = [fin(0, 0, 1.01, 1.5)];
+  assert.deepEqual(measureLatency(segments, touching)[1], { firstDisplay: "missing", finalized: "missing" });
+  assert.equal(scoreSpeakers(segments, touching).backchannels.missed, 1);
+});
+
 test("話者: 隣の話者に含められた話者不明の語を数える", () => {
   const word = (start: number, speaker?: number) => ({ word: "あ", start, end: start + 1, confidence: 1, speaker });
   const event = { text: "ああ", isFinal: true, speaker: 0, words: [word(0, 0), word(1)] };

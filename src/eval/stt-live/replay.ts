@@ -1,4 +1,4 @@
-import { toSttError } from "../../stt/errors.js";
+import { SttError, toSttError } from "../../stt/errors.js";
 import type { SttAdapter, SttInfo } from "../../stt/types.js";
 import { SAMPLE_RATE } from "./manifest.js";
 import type { Arrival } from "./metrics.js";
@@ -13,6 +13,9 @@ export const CHUNK_BYTES = 8_000;
  */
 export const TAIL_SILENCE_SEC = 5;
 
+/** 接続の応答を待つ上限。Deepgram のアダプタには上限が無い */
+const START_TIMEOUT_MS = 15_000;
+
 export interface ReplayResult {
   arrivals: Arrival[];
   sttInfo: SttInfo | null;
@@ -20,6 +23,18 @@ export interface ReplayResult {
   maxSendLagMs: number;
   /** 途中で失敗した理由。`SttError` のコードだけで、外部サービスの文言は含まない */
   failure: string | null;
+}
+
+async function withTimeout(started: Promise<void>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new SttError("応答がありません。", false, "start_timeout")), ms);
+  });
+  try {
+    await Promise.race([started, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -34,6 +49,7 @@ export async function replay(
   speech: Buffer,
   tailSec: number,
   keywords: string[],
+  startTimeoutMs = START_TIMEOUT_MS,
 ): Promise<ReplayResult> {
   const pcm = Buffer.concat([speech, Buffer.alloc(Math.round(tailSec * SAMPLE_RATE) * 2)]);
   const arrivals: Arrival[] = [];
@@ -69,7 +85,7 @@ export async function replay(
     });
 
   try {
-    await stt.start({ keywords });
+    await withTimeout(stt.start({ keywords }), startTimeoutMs);
     startedAt = performance.now();
     for (let i = 0; i * CHUNK_BYTES < pcm.length; i++) {
       const due = startedAt + (i + 1) * CHUNK_MS;
@@ -83,5 +99,8 @@ export async function replay(
   }
   stopping = true;
   await stt.stop();
+  // 欠けた結果を採点すると、障害が「認識の誤り」に見える。正解文は必ずあるので 0 件は異常
+  if (failure === null && stt.endedCleanly === false) failure = "incomplete_stop";
+  if (failure === null && !arrivals.some((a) => a.event.isFinal)) failure = "no_results";
   return { arrivals, sttInfo, maxSendLagMs: Math.round(maxSendLagMs), failure };
 }

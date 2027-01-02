@@ -39,24 +39,33 @@ interface Span {
 
 /** これ以下の間は、同じ発話の続きとみなしてつなぐ（暫定） */
 const JOIN_GAP_SEC = 0.3;
+/** 時刻の引き算で出る誤差 */
+const EPSILON = 1e-6;
+
+/** 語・トークンの時刻。final の開始〜終了は、途中の無音や相手の相槌まで覆うので使わない */
+const unitsOf = (e: TranscriptEvent): Span[] =>
+  (e.words ?? e.spans ?? [])
+    .map(({ start, end }) => ({ start, end }))
+    .filter((s) => s.end >= s.start);
 
 /**
- * 結果が指す音声の範囲。**両社とも語・トークンの時刻から、同じ規則で作る。**
+ * 話者ごとの範囲。同じ話者が続く短い間をつなぐ。
  *
- * final の開始〜終了をそのまま使うと、区切りが長いエンジンほど途中の無音や、
- * 認識できなかった相手の相槌まで覆い、同じ聞き漏らしが片方では「未検出」、
- * もう片方では「誤帰属」になる。時刻が無ければ空を返す。
+ * **final の境目をまたいでつなぐ。** final ごとにつなぐと、細かく区切るエンジンだけ
+ * 文の間が「未検出」になり、同じ時刻・同じ話者でも正解率が下がる。
  */
-export function spansOf(e: TranscriptEvent): Span[] {
-  const units: Span[] = (e.words ?? e.spans ?? [])
-    .map(({ start, end }) => ({ start, end }))
-    .filter((s) => s.end >= s.start)
-    .sort((a, b) => a.start - b.start);
-  const joined: Span[] = [];
+function speakerSpans(finals: Arrival[]): { span: Span; speaker: number | undefined }[] {
+  const units = finals
+    .flatMap(({ event }) => unitsOf(event).map((span) => ({ span, speaker: event.speaker })))
+    .sort((a, b) => a.span.start - b.span.start);
+  const joined: typeof units = [];
   for (const u of units) {
     const last = joined.at(-1);
-    if (last && u.start - last.end <= JOIN_GAP_SEC + 1e-9) last.end = Math.max(last.end, u.end);
-    else joined.push(u);
+    if (last?.speaker === u.speaker && last && u.span.start - last.span.end <= JOIN_GAP_SEC + EPSILON) {
+      last.span.end = Math.max(last.span.end, u.span.end);
+    } else {
+      joined.push(u);
+    }
   }
   return joined;
 }
@@ -64,6 +73,8 @@ export function spansOf(e: TranscriptEvent): Span[] {
 const overlap = (a: Span, b: Span) => Math.min(a.end, b.end) - Math.max(a.start, b.start);
 const totalOverlap = (spans: Span[], ref: Span) =>
   spans.reduce((sum, s) => sum + Math.max(0, overlap(s, ref)), 0);
+/** 「その発話の結果」とみなすのに必要な重なり。短い発話では半分 */
+const neededOverlap = (ref: Span) => Math.min(MIN_OVERLAP_SEC, (ref.end - ref.start) / 2) - EPSILON;
 const refSpan = (s: RefSegment): Span => ({ start: s.startSec, end: s.endSec });
 const finalsOf = (arrivals: Arrival[]) => arrivals.filter((a) => a.event.isFinal);
 
@@ -165,9 +176,7 @@ const frameRange = (s: Span): [number, number] => [
 export function scoreSpeakers(segments: RefSegment[], arrivals: Arrival[]) {
   const refIds = [...new Set(segments.map((s) => s.speaker))];
   const finals = finalsOf(arrivals);
-  const hyps = finals.flatMap(({ event }) =>
-    spansOf(event).map((span) => ({ span, speaker: event.speaker })),
-  );
+  const hyps = speakerSpans(finals);
   const hypIds = [...new Set(hyps.flatMap((h) => (h.speaker === undefined ? [] : [h.speaker])))];
 
   const length = Math.max(0, ...segments.map((s) => frameRange(refSpan(s))[1]));
@@ -214,7 +223,8 @@ export function scoreSpeakers(segments: RefSegment[], arrivals: Arrival[]) {
       const d = overlap(h.span, refSpan(s));
       if (d > 0) totals.set(h.speaker, (totals.get(h.speaker) ?? 0) + d);
     }
-    const top = [...totals].sort((a, b) => b[1] - a[1]).at(0);
+    const needed = neededOverlap(refSpan(s));
+    const top = [...totals].filter(([, sec]) => sec >= needed).sort((a, b) => b[1] - a[1]).at(0);
     let verdict: Verdict = "wrong";
     if (top === undefined) verdict = "missed";
     else if (top[0] === undefined) verdict = "unknown";
@@ -231,7 +241,7 @@ export function scoreSpeakers(segments: RefSegment[], arrivals: Arrival[]) {
     overlapped: toSeconds(overlapped),
     backchannels: { total: short.length, ...backchannels },
     /** 時刻が無く、話者の集計に入れられなかった final */
-    untimedFinals: finals.filter(({ event }) => spansOf(event).length === 0).length,
+    untimedFinals: finals.filter(({ event }) => unitsOf(event).length === 0).length,
     /** 話者不明だったが、アダプタが隣の話者に含めた語。Soniox は含めないので 0 */
     absorbedUnknownWords: finals.reduce(
       (sum, { event: e }) =>
@@ -284,23 +294,24 @@ const measuredOnly = (values: Latency[]) => values.filter((v) => typeof v === "n
 export function measureLatency(segments: RefSegment[], arrivals: Arrival[]): SegmentLatency[] {
   const timed = arrivals
     .filter((a) => a.event.text.trim() !== "")
-    .map((a) => ({ ...a, spans: spansOf(a.event) }));
+    .map((a) => ({ ...a, spans: unitsOf(a.event) }));
   const since = (hit: Arrival | undefined, baseSec: number): Latency => {
     if (!hit) return "missing";
     return hit.afterStop ? "afterStop" : (hit.atSec - baseSec) * 1000;
   };
   return segments.map((s) => {
     const ref = refSpan(s);
-    if (segments.some((o) => o !== s && overlap(refSpan(o), ref) > 0)) {
+    if (segments.some((o) => o !== s && overlap(refSpan(o), ref) > EPSILON)) {
       return { firstDisplay: "overlapped", finalized: "overlapped" };
     }
-    const needed = Math.min(MIN_OVERLAP_SEC, (ref.end - ref.start) / 2) - 1e-9;
+    const needed = neededOverlap(ref);
+    const tolerance = Math.min(END_TOLERANCE_SEC, (ref.end - ref.start) / 2) + EPSILON;
     const shown = timed.find((a) => totalOverlap(a.spans, ref) >= needed);
     const confirmed = timed.find(
       (a) =>
         a.event.isFinal &&
-        totalOverlap(a.spans, ref) > 0 &&
-        a.spans.some((h) => h.end >= ref.end - END_TOLERANCE_SEC - 1e-9),
+        totalOverlap(a.spans, ref) >= needed &&
+        a.spans.some((h) => h.end >= ref.end - tolerance),
     );
     return { firstDisplay: since(shown, ref.start), finalized: since(confirmed, ref.end) };
   });

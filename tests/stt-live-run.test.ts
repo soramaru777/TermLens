@@ -66,6 +66,9 @@ test("マニフェスト: 区間を切り出し、時刻を区間の先頭から
     pcm,
   );
   const input = loadManifest(file);
+  // 1.1 - 0.1 のような引き算の誤差で、接する発話が重なったことにならないようにする
+  const cut = { range: { startSec: 0.1, endSec: 2 }, segments: [{ speaker: "a", startSec: 1.2, endSec: 1.9, text: "中" }] };
+  assert.equal(loadManifest(workspace(t, cut, pcm).file).segments[0].startSec, 1.1);
   assert.deepEqual([input.durationSec, input.pcm.length, input.pcm.readInt16LE(0)], [1, 32_000, 7]);
   assert.deepEqual(input.segments, [{ speaker: "b", startSec: 0.25, endSec: 1, text: "中" }]);
 });
@@ -82,6 +85,8 @@ test("マニフェスト: 誤りは場所だけを示し、内容を出さない
     [{ range: { startSec: 0, endSec: 9 } }, /音源の長さ/],
     [{ 極秘: 1 }, /\(全体\)/],
     [{ keywords: ["極秘".repeat(2001)] }, /keywords が/],
+    [{ keywords: Array.from({ length: 101 }, (_, i) => `語${i}`) }, /100 語/],
+    [{ pricing: { soniox: { ...price, audio: 0 } } }, /pricing\.soniox\.audio/],
     [{ pcm: "極秘.pcm" }, /音源を読めません/],
     [{ pricing: { soniox: { ...price, checkedOn: "きのう" } } }, /pricing\.soniox\.checkedOn/],
   ];
@@ -175,6 +180,19 @@ test("再生: 途中の失敗で送信を止め、コードだけを残す", asy
   assert.equal(refused.sent.length, 0);
 });
 
+test("再生: 結果が1件も無い・開始の応答が無い・停止が完了しない場合は、失敗として残す", async () => {
+  const pcm = Buffer.alloc(CHUNK_BYTES);
+  const silent = new StubAdapter();
+  silent.stop = async () => {};
+  assert.equal((await replay(silent, pcm, 0, [])).failure, "no_results");
+  const hung = new StubAdapter();
+  hung.start = () => new Promise(() => {});
+  assert.equal((await replay(hung, pcm, 0, [], 20)).failure, "start_timeout");
+  assert.equal(hung.stopped, 1, "接続を閉じていない");
+  const cut = Object.assign(new StubAdapter(), { endedCleanly: false });
+  assert.equal((await replay(cut, pcm, 0, [])).failure, "incomplete_stop");
+});
+
 interface Run {
   code: number | null;
   output: string;
@@ -192,7 +210,7 @@ function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Run> {
 }
 
 /** 両社の応答をまねる。正解どおりの2発話を、1件は途中、1件は停止時に返す */
-async function fakeServer(t: TestContext, failSoniox = false) {
+async function fakeServer(t: TestContext, failSoniox = false, onEnd?: (engine: string) => void) {
   const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   await new Promise((r) => wss.once("listening", r));
   const connections: string[] = [];
@@ -225,7 +243,8 @@ async function fakeServer(t: TestContext, failSoniox = false) {
       if (text.includes('"ping"')) ws.send(JSON.stringify({ type: "pong" }));
       if (text === "" || text.includes("CloseStream")) {
         say("はい。", 1, 0.5, 0.75);
-        if (engine === "soniox") ws.send(JSON.stringify({ tokens: [], finished: true }));
+        onEnd?.(engine);
+        ws.send(JSON.stringify(engine === "soniox" ? { tokens: [], finished: true } : { type: "Metadata" }));
         ws.close();
       }
     });
@@ -338,4 +357,27 @@ test("2社目が失敗しても1社目の結果を残し、失敗した側は採
   const text = files.find((f) => f.endsWith("deepgram.txt"));
   assert.equal(readFileSync(path.join(out, text!), "utf8"), "予定です。\nはい。\n");
   assert.doesNotMatch(r.output, SECRET);
+});
+
+test("保存できなくなっても、課金済みの集計を画面に出す", async (t) => {
+  const { file, out } = workspace(t);
+  const server = await fakeServer(t, false, () => rmSync(out, { recursive: true, force: true }));
+  const r = await run(["--manifest", file, "--out", out, "--local-url", server.url]);
+  assert.equal(r.code, 1, r.output);
+  assert.match(r.output, /保存できませんでした/);
+  assert.match(r.output, /"deepgram": \{\s*"status": "completed"[\s\S]*"cer": 0/);
+  assert.doesNotMatch(r.output, SECRET);
+});
+
+test("リンクと .. を組み合わせても、git リポジトリの中を使わせない", async (t) => {
+  const { dir, file } = workspace(t);
+  const repo = path.join(dir, "repo");
+  mkdirSync(path.join(repo, "inner"), { recursive: true });
+  execFileSync("git", ["init", "-q", repo]);
+  symlinkSync(path.join(repo, "inner"), path.join(dir, "link"));
+  const r = await run(["--manifest", file, "--out", `${dir}/link/../out`, "--confirm-paid"]);
+  assert.equal(r.code, 1, r.output);
+  assert.equal(existsSync(path.join(repo, "out")), false);
+  writeFileSync(path.join(repo, "inside.json"), JSON.stringify(manifest()));
+  rejects(() => loadManifest(`${dir}/link/../inside.json`), /読めません/);
 });

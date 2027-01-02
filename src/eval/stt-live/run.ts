@@ -80,7 +80,8 @@ function parseOptions(args: string[]): Options {
   }
   return {
     manifest: values.manifest,
-    out: values.out,
+    // 判定と書き込みで同じパスを使う（`リンク/..` の対策）
+    out: path.resolve(values.out),
     engines,
     confirmPaid: values["confirm-paid"],
     saveTranscripts: values["save-transcripts"],
@@ -224,6 +225,15 @@ async function main(args: string[]): Promise<number> {
     /** 全エンジンで測れた発話だけの遅延。比較にはこちらを使う */
     pairedLatency: null as ReturnType<typeof comparePairedLatency> | null,
   };
+  let saveFailed = false;
+  /** 課金した後は、保存できなくても止めない。集計は最後に画面へ出す */
+  const trySave = (name: string, body: string) => {
+    try {
+      save(name, body);
+    } catch {
+      saveFailed = true;
+    }
+  };
   const latencies: Partial<Record<Engine, SegmentLatency[]>> = {};
   let failed = false;
   for (const { engine, cost } of plan) {
@@ -236,6 +246,10 @@ async function main(args: string[]): Promise<number> {
       input.keywords,
     );
     failed = failure !== null;
+    // 採点より先に残す。採点で問題が起きても、課金した結果を失わない
+    if (options.saveTranscripts) {
+      trySave(`${baseName}-${engine}.txt`, `${hypothesisText(arrivals)}\n`);
+    }
     engines[engine] = {
       status: failed ? "failed" : "completed",
       failure,
@@ -250,18 +264,21 @@ async function main(args: string[]): Promise<number> {
       scores: failed ? null : scoreAll(input.segments, input.targetTerms, arrivals),
     };
     if (!failed) latencies[engine] = measureLatency(input.segments, arrivals);
-    if (Object.keys(latencies).length > 1) report.pairedLatency = comparePairedLatency(latencies as Record<Engine, SegmentLatency[]>);
-    // 2社目で失敗しても、課金済みの1社目の結果を残す
-    save(`${baseName}.json`, `${JSON.stringify(report, null, 2)}\n`);
-    if (options.saveTranscripts) {
-      save(`${baseName}-${engine}.txt`, `${hypothesisText(arrivals)}\n`);
+    if (latencies.deepgram && latencies.soniox) {
+      report.pairedLatency = comparePairedLatency({
+        deepgram: latencies.deepgram,
+        soniox: latencies.soniox,
+      });
     }
-    if (failed) break; // 比較にならないので、残りに課金しない
+    // 2社目で失敗しても、課金済みの1社目の結果を残す
+    trySave(`${baseName}.json`, `${JSON.stringify(report, null, 2)}\n`);
+    if (failed || saveFailed) break; // 比較にならない・残せないので、残りに課金しない
   }
   console.log(JSON.stringify(report, null, 2));
-  console.log(`保存しました: ${path.join(options.out, `${baseName}.json`)}`);
+  if (saveFailed) console.error("結果を保存できませんでした。上の集計を控えてください。");
+  else console.log(`保存しました: ${path.join(options.out, `${baseName}.json`)}`);
   if (failed) console.error("途中で失敗したため、比較は完了していません。");
-  return failed ? 1 : 0;
+  return failed || saveFailed ? 1 : 0;
 }
 
 try {
