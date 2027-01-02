@@ -52,6 +52,26 @@ test("stop() は CloseStream を送り、その後に届く final を渡して�
     await stt.start({ keywords: [] });
     await stt.stop();
     assert.deepEqual(finals, ["すえ"]);
+    assert.equal(stt.endedCleanly, false, "完了の知らせが無いまま切れている");
+  } finally {
+    wss.close();
+  }
+});
+
+test("停止の完了を Metadata で知る", async () => {
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await new Promise((r) => wss.once("listening", r));
+  wss.on("connection", (ws) => {
+    ws.on("message", () => {
+      ws.send(JSON.stringify({ type: "Metadata" }));
+      ws.close();
+    });
+  });
+  try {
+    const stt = new DeepgramSttAdapter(`ws://127.0.0.1:${(wss.address() as AddressInfo).port}`);
+    await stt.start({ keywords: [] });
+    await stt.stop();
+    assert.equal(stt.endedCleanly, true);
   } finally {
     wss.close();
   }

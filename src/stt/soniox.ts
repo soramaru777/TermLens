@@ -10,7 +10,7 @@ import {
 const ENDPOINT = "wss://stt-rt.soniox.com/transcribe-websocket";
 
 /** 待ち時間（ミリ秒）。根拠のあるもの以外は暫定値で、実接続で測ってから見直す。 */
-const TIMINGS = {
+export const TIMINGS = {
   /** 接続してから最初の応答まで */
   start: 10_000,
   /** 無通信 20 秒で切断される。公式の推奨はその 1/4 ごと */
@@ -59,6 +59,7 @@ export class SonioxSttAdapter implements SttAdapter {
   /** 停止時に「もう結果は来ない」を知らせる */
   private drained: (() => void) | null = null;
   private stopPromise: Promise<void> | null = null;
+  endedCleanly = false;
   private startTimer: NodeJS.Timeout | null = null;
   private pingTimer: NodeJS.Timeout | null = null;
   private settleTimer: NodeJS.Timeout | null = null;
@@ -179,12 +180,15 @@ export class SonioxSttAdapter implements SttAdapter {
   }
 
   /** **final を先に送る。** クライアントは final で途中表示を消すので、逆だと残りが消える */
-  private deliver({ finals, interim }: AssemblerOutput): void {
+  private deliver({ finals, interim, interimSpans }: AssemblerOutput): void {
     for (const { event, diag } of finals) {
       this.transcriptCb?.(event);
       this.splitDiagCb?.(diag);
     }
-    if (interim !== undefined) this.transcriptCb?.({ text: interim, isFinal: false });
+    if (interim !== undefined) {
+      const spans = interimSpans ? { spans: interimSpans } : {};
+      this.transcriptCb?.({ text: interim, isFinal: false, ...spans });
+    }
   }
 
   private sendPing(): void {
@@ -200,7 +204,10 @@ export class SonioxSttAdapter implements SttAdapter {
   }
 
   private onFinished(): void {
-    if (this.drained) this.drained();
+    if (this.drained) {
+      this.endedCleanly = true;
+      this.drained();
+    }
     // 頼んでいないのに終わった。以降の音声は認識されないので切断として扱う
     else this.onSocketClose();
   }

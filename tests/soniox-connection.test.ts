@@ -230,6 +230,7 @@ test("停止は空のテキストフレームで伝え、finished までに届�
   await stopped;
   assert.deepEqual(log.slice(-2), ["F:以上です", "D"]);
   assert.deepEqual(ends, [true]);
+  assert.equal(stt.endedCleanly, true);
   assert.deepEqual(s.frames.at(-1), { binary: false, text: "" });
   assert.equal(s.frames.filter(isEnd).length, 1);
   await sleep(20);
@@ -268,6 +269,7 @@ test("停止待ちの間の切断・エラー応答でも、溜めた分を出�
     await until(() => log.length > 0, "途中表示");
     await stt.stop();
     assert.deepEqual(log, ["I:末尾", "F:末尾", "D"], end);
+    assert.equal(stt.endedCleanly, false, end);
   }
 });
 

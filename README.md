@@ -103,6 +103,7 @@ SONIOX_API_KEY=...
 npm test          # 決定的テストのみ。LLM は呼ばず数百msで終わる(CIが常時回す)
 npm run typecheck # tsc --noEmit -p tsconfig.test.json
 npm run eval:stt -- 正解.txt 現行.md 修正後.md  # 同一音声の文字誤り率をローカル比較
+npm run eval:stt:live -- --manifest <path> --out <dir>  # 同一音源で Deepgram と Soniox を比較(既定では接続しない)
 npm run eval:llm  # 用語抽出の精度をLLMで評価する(実API課金あり・オプトイン)
 ```
 
@@ -111,6 +112,12 @@ npm run eval:llm  # 用語抽出の精度をLLMで評価する(実API課金あ�
 外に置いてください。末尾のファイルを省くと単独採点になります。`cer` は文字誤り率
 （0.08 なら 8%）、`deltaCerPoints` は修正後から現行を引いた差で、負なら改善です。
 採点は API を呼ばず、本文を出力しません。詳しくは[評価手順](docs/wiki/termlens-testing.md#文字起こしの比較)を参照してください。
+
+`eval:stt:live` は、同じ音源を両社へ実時間で流し、文字誤り率・固有名詞・話者・遅延・費用を
+集計します。`--confirm-paid` を付けたときだけ実際の API に接続し、課金されます。付けなければ
+見積もりを表示して終わります。音源と正解文は git リポジトリの外に置いてください。
+**コマンドは実装済みですが、実際の音源での比較はまだ行っていません。**
+手順は[エンジンの比較](docs/wiki/termlens-testing.md#エンジンの比較)を参照してください。
 
 用語抽出の精度評価は既定では実行されません。`npm test` の中で回すには `RUN_LLM_EVAL=1` を
 指定します。指標と評価ケースの詳細は `docs/wiki/termlens-testing.md` を参照してください。

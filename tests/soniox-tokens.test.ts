@@ -197,6 +197,21 @@ test("時刻はミリ秒から秒に直し、無ければ付けない", () => {
   assert.equal("startSec" in y.event || "endSec" in y.event, false);
 });
 
+test("文字のあるトークンの時刻を、final と途中表示に付ける", () => {
+  const a = new SonioxTokenAssembler();
+  const late = { ...N("会議"), start_ms: 1500, end_ms: 1900 };
+  assert.deepEqual(a.push([F("今日", "1", [1200, 1500]), late]).interimSpans, [
+    { start: 1.2, end: 1.5 },
+    { start: 1.5, end: 1.9 },
+  ]);
+  // 未確定が取り消されたら、その時刻も残さない
+  assert.deepEqual(a.push([]).interimSpans, [{ start: 1.2, end: 1.5 }]);
+  // 句読点の時刻は発話の範囲に入れない
+  const o = a.push([F("。", "1", [1500, 2600]), late]);
+  assert.deepEqual(o.finals[0].event.spans, [{ start: 1.2, end: 1.5 }]);
+  assert.deepEqual(o.interimSpans, [{ start: 1.5, end: 1.9 }]);
+});
+
 test("words と segIndex は付けない（語数前提の補正に流さない）", () => {
   const [f] = new SonioxTokenAssembler().push([F("はい。")]).finals;
   assert.equal("words" in f.event || "segIndex" in f.event, false);

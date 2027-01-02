@@ -163,3 +163,5 @@ UX の好みではなく空画面の防止で、`visibleCardIds()` は必須だ�
 2027-01-02 update — Issue #71 の土台（PR1）。(1) 停止待ちの間に届く final を受け取るようにし、抽出の実行中に停止しても残りを抽出する。(2) STT だけが切れたとき、クライアントが WS を閉じて既存の再接続に乗る。恒久的なエラーでは再接続せず理由を出す。(3) 会議の開始前に選ぶエンジンを `STT_PROVIDERS` で決め、再接続でも固定する。(4) 診断にエンジン名と設定上のモデルを出す。Soniox のアダプタと比較評価は未着手。実接続では未検証。更新: [[termlens-architecture]]、[[termlens-stt-pipeline]]、[[termlens-deployment]]、[[termlens-testing]]、[[termlens-open-issues]]。
 
 2027-01-02 update — Issue #71 の PR2。Soniox（`stt-rt-v6`）のアダプタを追加し、`STT_PROVIDERS` に書いたときだけ選べるようにした。発話終端検出は使わず、話者の交代・文末・文字数・時間で区切る。サーバーが選んだエンジンと違うもので始めたら、音声を送らずに終える。**実 API では未検証**で、Deepgram との比較も未着手。更新: [[termlens-architecture]]、[[termlens-stt-pipeline]]、[[termlens-deployment]]、[[termlens-testing]]、[[termlens-open-issues]]。
+
+2027-01-02 update — Issue #71 の PR3。同じ音源を Deepgram と Soniox へ実時間で流して比べる `npm run eval:stt:live` を追加。`--confirm-paid` が無ければ接続しない。**実装は完了、評価は未完了**（実音源・実 API では動かしていない）。更新: [[termlens-testing]]、[[termlens-open-issues]]。
