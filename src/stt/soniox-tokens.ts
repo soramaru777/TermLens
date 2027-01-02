@@ -24,6 +24,8 @@ export interface AssemblerOutput {
   finals: { event: TranscriptEvent; diag: SplitDiag }[];
   /** 途中表示の全文。**finals より後に送ること。** 変化が無ければ undefined、消すときは空文字 */
   interim?: string;
+  /** 途中表示のトークンの時刻。時刻の付いたトークンがあるときだけ */
+  interimSpans?: Spans;
 }
 
 /** 文末が来ないまま話し続けたときに区切る文字数（暫定） */
@@ -39,16 +41,27 @@ const SENTENCE_BREAK = /(?:[。？！][」』）)】\]"'”’\s]*|[?!][」』�
 const TRAILING_ONLY = /^[\s。、，．,.！!？?…」』）)】\]"'”’]+$/;
 const PUNCTUATION_ONLY = /^[\s\p{P}]+$/u;
 
+type Spans = NonNullable<TranscriptEvent["spans"]>;
+
 interface Pending {
+  spans: Spans;
   text: string;
   speaker: number | undefined;
   startMs?: number;
   endMs?: number;
 }
 
+/** 句読点・空白の時刻は発話の範囲を表さないので使わない */
+function spanOf({ start_ms: start, end_ms: end }: SonioxToken, text: string): Spans {
+  return start === undefined || end === undefined || PUNCTUATION_ONLY.test(text)
+    ? []
+    : [{ start: start / 1000, end: end / 1000 }];
+}
+
 export class SonioxTokenAssembler {
   private pending: Pending | null = null;
   private nonFinal = "";
+  private nonFinalSpans: Spans = [];
   /** クライアントに今出ている途中表示。同じ内容を送り直さないために持つ */
   private shown = "";
   /** Soniox の話者 ID → 0 からの番号。接続ごとに作り直す */
@@ -82,14 +95,19 @@ export class SonioxTokenAssembler {
   push(tokens: SonioxToken[]): AssemblerOutput {
     const finals: AssemblerOutput["finals"] = [];
     let nonFinal = "";
+    const nonFinalSpans: Spans = [];
     for (const token of tokens) {
       // 外部から来る値なので、要素が null でも落とさない（落ちるとサーバーごと止まる）
       const text = token?.text;
       if (typeof text !== "string" || text === "" || CONTROL_TOKENS.has(text)) continue;
       if (token.is_final) this.append(token, text, finals);
-      else nonFinal += text;
+      else {
+        nonFinal += text;
+        nonFinalSpans.push(...spanOf(token, text));
+      }
     }
     this.nonFinal = nonFinal;
+    this.nonFinalSpans = nonFinalSpans;
     // 文末の判定はここでも行う。「？」の直後に「！」や閉じ括弧が同じ応答で届くことがあり、
     // 文末を見た瞬間に出すと、記号だけの発話が残る
     // 続きの文字が未確定で見えているなら、後ろに文字がある場合の規則で見る
@@ -124,8 +142,9 @@ export class SonioxTokenAssembler {
     }
     this.receivedChars += text.length;
     this.receivedVisible += visibleChars(text);
-    this.pending ??= { text: "", speaker: trailing ? this.last?.speaker : speaker };
+    this.pending ??= { text: "", spans: [], speaker: trailing ? this.last?.speaker : speaker };
     this.pending.text += text;
+    this.pending.spans.push(...spanOf(token, text));
     this.pending.startMs ??= token.start_ms;
     this.pending.endMs = token.end_ms ?? this.pending.endMs;
     if (this.pending.text.length >= MAX_PENDING_CHARS) {
@@ -136,7 +155,7 @@ export class SonioxTokenAssembler {
   /** 空白だけなら出さずに残す。語間の空白を落とさないよう、前後の空白も削らない */
   private emit(speechFinal: boolean, finals: AssemblerOutput["finals"]): void {
     if (!this.pending || this.pending.text.trim() === "") return;
-    const { text, speaker, startMs, endMs } = this.pending;
+    const { text, speaker, startMs, endMs, spans } = this.pending;
     this.pending = null;
     this.last = { speaker };
     finals.push({
@@ -149,6 +168,7 @@ export class SonioxTokenAssembler {
         ...(speechFinal ? { speechFinal } : {}),
         ...(startMs !== undefined ? { startSec: startMs / 1000 } : {}),
         ...(endMs !== undefined ? { endSec: endMs / 1000 } : {}),
+        ...(spans.length > 0 ? { spans } : {}),
       },
       diag: {
         rawChars: this.receivedChars,
@@ -172,7 +192,8 @@ export class SonioxTokenAssembler {
     const interim = text.trim() === "" ? "" : text;
     if (interim === this.shown) return { finals };
     this.shown = interim;
-    return { finals, interim };
+    const spans = [...(this.pending?.spans ?? []), ...this.nonFinalSpans];
+    return { finals, interim, ...(interim && spans.length > 0 ? { interimSpans: spans } : {}) };
   }
 
   private speakerNumber(id: string | undefined): number | undefined {

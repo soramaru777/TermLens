@@ -80,6 +80,7 @@ import するために要る。
 | `stt-providers.test.ts` / `stt-errors.test.ts` / `stt-provider-client.test.ts` | エンジンの決定・失敗の分類・クライアント側の選択（#71） | 分類は、ローカルサーバーに接続を拒否させて **`ws` が実際に投げる文言**で確かめる |
 | `deepgram-connection.test.ts` / `server-info.test.ts` | Deepgram アダプタの接続拒否と停止、`/api/info` の形（#71） | ローカルサーバーだけに繋ぐ。`/api/info` から選択肢が消えると**開始ボタンが全員で押せなくなるが `/healthz` は通る**ため、実際にサーバーを起動して見る |
 | `soniox-tokens.test.ts` / `soniox-connection.test.ts` | Soniox のトークンの組み立てと通信（#71） | 実 API は呼ばず、合成した応答とローカルサーバーで見る。**確定トークンの連結と出した final の連結が一致する**ことは、固定の種から作った 300 通りで確かめる |
+| `stt-live-metrics.test.ts` / `stt-live-run.test.ts` | エンジンの比較（#71） | 指標は手計算の例で固定する。コマンドは、このPCの外への接続を遮断した別プロセスで動かす |
 | `app-wiring.test.ts` | `public/app.js` が `card-status.js` のガードを**実際に呼んでいる**こと | **ソース文字列を読む不格好なテスト**。純関数の中身は押さえてあっても「app.js がそれを使っている」ことは1本も守られておらず、**#24 のレビューで2度指摘された不具合そのものを書き戻しても全テストが緑のまま**だった（変異で確認）。`app.js` はモジュール評価時に `document` を触るので Node から import できず、jsdom はビルドレスの方針に対して重い。壊れやすいが**壊れたときに直すべきなのは呼び出し側**なので誤検知にならない。「本文を畳み込み後のカードから描く」は該当行が2箇所あるため**悪い形の不在**で判定する。#26 で収音モードと診断の配線も追加した — constraints が `capture-mode.js` 由来であること（**app.js に `echoCancellation:` 等がベタ書きされていないこと**を悪い形の不在で見る。ベタ書きが戻ると `capture-mode.test.ts` が見ていない値で実際のマイクが開く）、**`e.data instanceof ArrayBuffer` で音声と統計を判別し、`ws.send` がその分岐の中にあること**（判別が抜けると統計オブジェクトがそのまま Deepgram へ送られる）、`getSettings()` が採用リストを通ること（かつ **app.js が `deviceId` という文字列に触れていないこと**）、ホーム画面にモードが常時出ること、選択肢が `CAPTURE_MODES` から組み立てられること（HTML に `<option>` を書き写すと定義が2箇所になる）、保存値が `normalizeCaptureMode()` を通ること。#36 で発話グループの配線も追加した — **画面（`renderTranscript`）と Markdown エクスポート（`buildTranscriptMarkdown`）が同じ `groupUtterances(finalLines)` を通ること**（片方が自前でまとめ直すと、補正の効いた画面と効かないエクスポートに割れる。純関数のテストは全部緑のまま落ちない）、app.js 側に定義が残っていないこと、受信した final に `seq: msg.finalSeq` を積むこと（積まないと補正が黙って時間窓のフォールバックへ落ちる）。#38 で **カードの識別子の配線**を追加 — 3本の Map（`cardData` / `termToCardId` / `incomingCardId`）が揃っていること、デデュープが **term ベースのまま**であること（#8 の冪等化を壊さない）、**再送でも受信 cardId の写像を貼り替える**こと（貼り替えを `shouldApplyResend()` の分岐の中へ入れるのがいちばんありがちな壊し方なので、**分岐より前**にあることまで見る。再接続でサーバーの採番が `c1` から振り直されるため、ここが抜けると後続の `card_update` が既存カードに当たらない）、**`shownTerms` が cardId ではなく term を送る**こと（ID を送るとサーバーの `normalizeTerm()` を通って`shownSet` に `k1` などが積まれ、**デデュープが丸ごと無効化される** ＝ #8 の回帰。`cardData` のキーを ID にした以上、最も起きやすい壊し方）、`updateCard` が `incomingCardId` から引き当て **term を見ない**こと（同じ term のカードを取り違えない）、`dataset.term` が全廃され DOM 検索が **`findCardEl()` 1箇所**に集約されていること、ハイライトの持ち主が `addCard()` の戻り値（ローカル ID）であること（受信と復元の2箇所そろって）、保存データの `k\d+` をそのまま採用し**採番カウンタを追い越させる**こと（追い越さないと復元後の新カードがID を衝突させる）と cardId の無い旧データに採番すること、セッション初期化で **3本ともクリア**し `nextLocalCardId` を 0 に戻すこと。**レビューで4つの穴が見つかり後から足した** — (a) 受信 cardId の写像が**新規・再送の2回そろっている**こと（新規側を消しても全件緑だった。検証に回った全カードの `card_update` が届かなくなるのに、画面は『確認中』が回り続けるだけで例外もテスト失敗も出ない。写像の登録を `registerIncoming()` に括り出したのは、この**呼び出し回数を数えるため**）、(b) `findCardEl()` に**渡す値**がローカル ID であること（集約しただけでは `findCardEl(card.term)` を防げず、再送で `cardData` だけ更新されて DOM が古いまま残る ＝ 画面とMarkdown エクスポートが割れる）、(c) `adoptLocalCardId()` が**すでに使われている ID を採用しない**こと（壊れたスナップショットでカードが1枚黙って消える）、(d) 再送分岐が**既存のローカル ID を返す**こと。#40 で **改名と統合の配線**を追加 — `termToCardId` の delete と set が**両方**あること（delete を忘れると古い表記でカードが引かれ続け、set を忘れると改名後のカードがデデュープから外れて2枚目が生える）、統合が `reassignIncomingCardId()` / `reassignHighlightOwner()` を呼び**どちらも全件走査**であること（同じカードを指す serverCardId は再接続のたびに増えるので、1件だけ直しても例外は出ず更新が迷子になる）、`activeCardId` が消える側を指していたら残す側へ移すこと（直さないと縦積みで**カードが1枚も表示されない画面**になる）、統合の中身を `mergeDuplicateCards()` に委譲していること、**古いハイライトを消す経路（`highlightOwner.delete`）が存在しない**こと、**カードの更新経路が `finalLines` に触っていない**こと（AC「raw transcript を変更しない」を*悪い形の不在*で固定する。触れても例外は出ず、文字起こしが静かに書き換わるだけ）。#65 で **ZIP 保存の配線**を追加 — HTML に `#export-name` / `#dl-zip` があり**個別ボタン 3 つ（`dl-transcript` / `dl-terms` / `dl-diagnostics`）と `saveMarkdown(` が無い**こと（2026-09-23 撤去）、`zip.js` からの import、`buildExportZip()` が `sanitizeExportName(` → `buildZip(` → `application/zip` の File を組み、画面用と同じ `build*()` を呼ぶこと、保存成功で入れた分の `savedTranscript` / `savedTerms` を立てること（未保存警告の解除経路はここだけ）、ZIP ボタンの活性と診断を入れる条件が `canExport*()` の同じ式であること（#46 の「収音か発話のどちらか」の式は `canExportDiagnostics()` へ移した）、保存名を localStorage に書かず `clearSessionContent()` で空に戻すこと |
 | `candidates.test.ts` | `normalizeCandidates()`（`src/extract/extractor.ts`） | 上限（`MAX_CANDIDATES` = 3）で切ること、**先頭を差し込んだ後に切る**こと（先に切ると `term` 自身が枠から溢れる）、`term` を先頭へ移すこと、候補が空なら `term` 1件を補うこと、**先頭の表記を `card.term` に揃える**こと（不変条件 `candidates[0].term === term` を表記ゆれで条件付きにしない）、正規化キーが同じ候補を畳むこと、空・空白だけの候補を落とすこと、他フィールドと入力配列を変えないこと |
 | `verify-parse.test.ts` | `parseVerifyOutput()` / `isVerified()` / `buildVerifyInput()` / `verifyAndEnrich()` の配線（`src/extract/enrich.ts`） | **候補に無い用語を採らない**こと（採れると検証段が新しい誤補正を作れてしまう）、`chosen` が null/空文字なら棄却、`chosen` の表記ゆれを候補側の表記に揃えること、コードフェンス・前置き越しでも JSON を拾うこと、`description` の引用記法除去と120字クランプ、**解釈できない出力を例外にする**こと（握り潰すと検証が効いていないことに気づけない）、`isVerified()` が候補#2 の採用を裏付け無しとすること、**`verification.exists` か `fitsContext` が false なら `chosen` を null に倒す**こと（#25。素通しにすると「実在が確認できていない用語」が `confirmed` で表示される）、整合が取れていれば `normalizeVerification()` が**オブジェクトごと素通し**すること、`verification` を欠いた応答を例外にすること（既定値で埋めると内訳が常に `exists: true` に化ける）、**用語集は関連語だけが入力に乗る**こと、`countWebSearches()` が web 検索の回数を数え**棄却でも返す**こと、**`max_tool_calls` がリクエストに乗り、soft cap より厳密に大きい**こと（AC5。落とすと上限が消え、同値だと API の打ち切りが soft cap より先に効く）、`searchLimit()` が上限なし（0 以下）で `max_tool_calls` を送らないこと（計測用の無検閲ベースライン）、**SYSTEM が「## 候補の検証」「## 解説の作成」の2節に分かれている**こと（AC4 の半分はプロンプトの見出しに載っているので、畳んでも型もテストも落ちない）、SYSTEM が soft cap と関連語の使い方を指示すること、**`tools`（web検索）と `text`（構造化出力）と `include`（検索結果の同梱）を同時に要求している**こと、**後ろに別のオブジェクトや `}` を含む後書きが続いても最初の1件だけを拾う**こと（末尾の `}` まで舐めると巻き込んでパースに失敗する）。`responses.create` だけ差し替えて実 API は叩かない |
@@ -439,6 +440,82 @@ npm run eval:stt -- ../stt/ref.txt ../stt/before/文字起こし.md ../stt/after
 - 複数区間は誤り数の合計を正解文字数の合計で割る。計算時間は両方の文字数の積に比例する。
   `tests/stt-eval.test.ts` は合成例で集計と本文抽出を、`tests/audio-resampling.test.ts` は
   入力の分割方法による PCM の差を検査する。
+
+## エンジンの比較
+
+同じ音源を Deepgram と Soniox へ実時間で流し、指標を並べる（Issue #71、`src/eval/stt-live/`）。
+**コマンドは実装済み、評価は未実施。** 偽サーバーでの動作だけを確認した。
+
+### 用意するもの
+
+すべて **git リポジトリの外**に置く。中に置くとコマンドが止まる。
+
+- **音源** — 利用許可のある、2人以上の日本語の対話。固有名詞、製品名、数字、短い相槌、発話の重なり、
+  小声を含める。16kHz・モノラル・16bit LE の、ヘッダーの無い PCM にする
+  （`ffmpeg -i in.wav -ac 1 -ar 16000 -f s16le meeting.pcm`）
+- **正解** — 人が聞いて作った発話ごとの本文、話者、開始・終了時刻。数字・英字・フィラーの表記は
+  測る前に決め、**結果を見てから直さない**。`十時` と `10時` の違いも誤りに数えられる
+- **キー** — `.env` に `DEEPGRAM_API_KEY` と `SONIOX_API_KEY`。`STT_PROVIDERS` は変えなくてよい
+- **単価** — 公式の料金ページで確認した1時間あたりの米ドルと、確認した日
+
+マニフェスト（JSON）にまとめる。次は架空の例。
+
+```json
+{
+  "pcm": "meeting.pcm",
+  "range": { "startSec": 0, "endSec": 120 },
+  "keywords": ["Kubernetes"],
+  "segments": [
+    { "speaker": "A", "startSec": 0.4, "endSec": 3.1, "text": "Kubernetes の話です。" },
+    { "speaker": "B", "startSec": 3.2, "endSec": 3.6, "text": "はい。", "backchannel": true }
+  ],
+  "targetTerms": [["Kubernetes", "K8s"]],
+  "pricing": {
+    "deepgram": { "audio": 0, "diarization": 0, "terms": 0, "checkedOn": "2027-01-02" },
+    "soniox": { "audio": 0, "outputTokens": 0, "checkedOn": "2027-01-02" }
+  }
+}
+```
+
+`range` を省くと全体を使う。区間の外の発話は数えず、途中で切れる発話があれば止まる。
+`targetTerms` は語ごとの表記の一覧で、どの表記でも正解とする。
+`pricing` の 0 は記入例なので、必ず実際の単価に置き換える。
+
+### 実行
+
+```sh
+npm run eval:stt:live -- --manifest ../stt/m.json --out ../stt/out                 # 見積もりだけ。接続しない
+npm run eval:stt:live -- --manifest ../stt/m.json --out ../stt/out --confirm-paid  # 両社に接続する。課金される
+```
+
+- 両社へ順番に流すので、音源の長さの約2倍の時間が掛かる。最後の発話が自然に確定するのを待つため、
+  末尾に 5 秒の無音を足す。見積もりにも含む
+- 出力は数値だけ。認識文は `--save-transcripts` を付けたときだけ保存する。会議の内容なので扱いに注意する
+- 回線やサーバーの揺れがあるので、`--engines soniox,deepgram` で順番も入れ替え、それぞれ3回以上測る
+- CI では実際の API に接続しない。`--local-url` はこのPC内の偽サーバー専用で、本物のキーは渡さない。
+  出力の `target` が `local` のものは精度の根拠にならない
+
+### 指標の読み方
+
+| 出力 | 意味と注意 |
+|---|---|
+| `transcript` | CER と置換・削除・挿入。発話が重なる音源では、両者の並び順が違うだけでも上がる |
+| `terms` | 正解した出現数 ÷ 正解文での出現数。**位置は見ない**ので、`extra`（余分な出現）と必ず並べて読む |
+| `speakers.single` | 1人だけが話している時間の、正・誤・不明・未検出。話者の番号は重なりが最大になるよう対応付ける |
+| `speakers.overlapped` | 2人以上が同時に話している時間。1人でも合っていれば正とする |
+| `speakers.backchannels` | 短い相槌ごとに、最も長く重なる話者で判定 |
+| `speakers.absorbedUnknownWords` | 話者不明だったが隣の話者に含めた語の数。**Deepgram だけに起きる**ので、両社の「不明」はそのまま比べられない |
+| `latency` | 発話開始から初回表示、発話終了から確定まで。測れなかった発話は理由ごとの件数で出す |
+| `pairedLatency` | 両社とも測れた発話だけの遅延。**比較にはこちらを使う** |
+| `maxSendLagMs` | 送信の遅れの最大。250 を超えた回は、遅延の比較に使わない |
+| `cost` | `estimate` は単価からの見積もり。`actualUsd` は空なので、管理画面で確認した額を書き足す |
+
+- 話者と遅延は、**アプリと同じアダプタを通した結果**。発話の区切り方の違いも含み、認識サービス単体の性能ではない
+- 話者の範囲は、両社とも語・トークンの時刻から作り、300ms 以下の間はつなぐ（暫定）
+- 確定の遅延は、発話の終わりの 200ms 前まで含む final を探す（暫定）。時刻は各社の推定値なので、負になることもある
+- 90パーセンタイルは `ceil(0.9 × 件数)` 番目の値。20 件未満なら参考値として扱う
+- 1時間あたりの費用は単価から求める。用語集の分は音源が短いほど割高になるので、実額は合計 30 分以上で比べる
+- 途中で切れたエンジンは採点せず、残りのエンジンにも流さない。それまでの結果は保存する
 
 ## この仕組みで測れないもの
 

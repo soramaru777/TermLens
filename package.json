@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "eval:llm": "tsx src/eval/run.ts",
     "eval:stt": "tsx src/eval/run-stt.ts",
+    "eval:stt:live": "tsx src/eval/stt-live/run.ts",
     "gen-icons": "node scripts/gen-icons.mjs"
   },
   "dependencies": {

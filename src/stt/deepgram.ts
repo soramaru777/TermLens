@@ -6,6 +6,9 @@ import { config } from "../config.js";
 
 const KEEPALIVE_INTERVAL_MS = 5000;
 
+/** 発話を確定させる設定。比較評価（`src/eval/stt-live/`）の記録にも使う */
+export const DEEPGRAM_ENDPOINTING = { endpointing: "300", utterance_end_ms: "1000" };
+
 /**
  * Deepgram の `channel.alternatives[0].words[]` の要素。
  * JSON がスネークケースなので、ここだけ Deepgram の表記に合わせる
@@ -190,12 +193,12 @@ export class DeepgramSttAdapter implements SttAdapter {
       // 長くしすぎると 1 セグメントに複数話者が入る。word の speaker で分割するので
       // 多数派に潰されることはなくなったが、代わりに話者番号の揺れが細切れとして出る。
       // 上げるほどその機会が増える点は変わらない。
-      endpointing: "300",
+      endpointing: DEEPGRAM_ENDPOINTING.endpointing,
       // speech_final は無音（VAD）で判定するため、背景ノイズが続くと立たないことが
       // 公式に明記されている。UtteranceEnd は word の時間ギャップで判定し音声を見ないので、
       // 騒がしい会議室ではこちらが発話終端の頼りになる。1000ms は公式の最小推奨値。
       // interim_results=true が前提だが上で有効にしてある。
-      utterance_end_ms: "1000",
+      utterance_end_ms: DEEPGRAM_ENDPOINTING.utterance_end_ms,
       // **`vad_events` は足さない(#52)。** SpeechStarted で「VAD が発話開始と判断した時刻」と
       // 「最初に認識された word の start」の差を測る案はあったが、(1) 公式ドキュメント自身が
       // 「次の transcript の最初の語の開始時刻と必ずしも一致しない」と書いており差が欠落の

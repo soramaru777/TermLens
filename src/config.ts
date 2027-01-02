@@ -80,6 +80,7 @@ export const config = {
   deepgramApiKey: process.env.DEEPGRAM_API_KEY ?? "",
   deepgramModel,
   sonioxApiKey,
+  sonioxModel,
   // 用語抽出・清書に使う LLM。OpenAI の Chat Completions / Responses API を叩く
   llmModel: process.env.LLM_MODEL ?? "gpt-5.6-luna",
   // 1カードの検証で許す web 検索の回数(#25)。0 以下なら上限なし。

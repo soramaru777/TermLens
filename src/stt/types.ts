@@ -93,6 +93,8 @@ export interface TranscriptEvent {
    */
   startSec?: number;
   endSec?: number;
+  /** 文字のあるトークンごとの時刻（秒）。比較評価（`src/eval/stt-live/`）だけが使う */
+  spans?: { start: number; end: number }[];
 }
 
 /**
