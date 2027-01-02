@@ -49,6 +49,17 @@ export function resolveSttProvider(saved, info) {
   );
 }
 
+/**
+ * サーバーが実際に使っているエンジンが、この会議で選んだものか。
+ *
+ * **分からないとき(`ready.stt` が無い・読めない)も false。** サーバーが選択を知らない
+ * 古い版に戻ると、選択を無視して既定のエンジンで始まる。確かめられないまま音声を送ると、
+ * 選んでいない会社へ会議の音声が渡りうる。
+ */
+export function isSelectedEngine(engine, selectedId) {
+  return engine !== null && engine.id === selectedId;
+}
+
 /** 設定画面の説明文。**会議の音声がどこへ送られるか**を開始前に読めるようにする */
 export function sttProviderHint(provider) {
   if (!provider) return "";

@@ -37,19 +37,50 @@ const DEEPGRAM_PERMANENT: Record<number, string> = {
 };
 
 /**
- * Deepgram への接続エラーを分類する。ハンドシェイクが拒否されると `ws` は
- * `Unexpected server response: <status>` を投げるので、状態コードはそこからしか取れない。
+ * 接続を拒否されたときの状態コード。`ws` は `Unexpected server response: <status>` を
+ * 投げるので、ここからしか取れない。
  */
-export function toDeepgramError(err: unknown): SttError {
+function handshakeStatus(err: unknown): number | undefined {
   const message = err instanceof Error ? err.message : "";
-  const status = Number(/^Unexpected server response: (\d{3})$/.exec(message)?.[1]);
-  if (!status) {
-    return new SttError("Deepgram との通信で問題が発生しました。", false, systemCode(err));
-  }
-  const permanent = DEEPGRAM_PERMANENT[status];
-  return new SttError(
-    permanent ?? "Deepgram に接続できませんでした。",
-    permanent !== undefined,
-    `http_${status}`,
-  );
+  const status = /^Unexpected server response: (\d{3})$/.exec(message)?.[1];
+  return status === undefined ? undefined : Number(status);
+}
+
+/** 状態コードから分類する。表に無いものは一時的として再接続に任せる */
+function fromStatus(status: number, permanent: Record<number, string>, fallback: string): SttError {
+  const message = Object.hasOwn(permanent, status) ? permanent[status] : undefined;
+  return new SttError(message ?? fallback, message !== undefined, `http_${status}`);
+}
+
+/** Deepgram への接続エラーを分類する */
+export function toDeepgramError(err: unknown): SttError {
+  const status = handshakeStatus(err);
+  return status === undefined
+    ? new SttError("Deepgram との通信で問題が発生しました。", false, systemCode(err))
+    : fromStatus(status, DEEPGRAM_PERMANENT, "Deepgram に接続できませんでした。");
+}
+
+const SONIOX_PERMANENT: Record<number, string> = {
+  400: "Soniox が設定を受け付けませんでした。用語集とサーバーのモデル設定を確認してください。",
+  401: "Soniox の認証に失敗しました。サーバーの API キーを確認してください。",
+  402: "Soniox の残高または予算の上限に達しました。Soniox の契約状況を確認してください。",
+  403: "Soniox の利用が許可されていません。サーバーの API キーの権限を確認してください。",
+};
+
+/** Soniox への接続エラーを分類する */
+export function toSonioxError(err: unknown): SttError {
+  const status = handshakeStatus(err);
+  return status === undefined
+    ? new SttError("Soniox との通信で問題が発生しました。", false, systemCode(err))
+    : toSonioxResponseError(status);
+}
+
+/**
+ * Soniox が接続後に返すエラー応答を分類する。**受け取るのは `error_code` だけ** —
+ * `error_message` を渡せない形にしておけば、画面やログへ流す経路を作れない。
+ */
+export function toSonioxResponseError(code: unknown): SttError {
+  return typeof code === "number" && Number.isInteger(code)
+    ? fromStatus(code, SONIOX_PERMANENT, "Soniox で一時的な問題が発生しました。")
+    : new SttError("Soniox との通信で問題が発生しました。", false);
 }

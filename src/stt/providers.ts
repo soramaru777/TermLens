@@ -22,12 +22,12 @@ export const STT_PROVIDER_LABELS: Record<SttProviderId, string> = {
 };
 
 /**
- * 今の版で有効にできるエンジンと、必要なキーの変数名。
- * **ここに無い名前は未知として起動時に落とす**（アダプタが無いものを選択肢に出さない）。
+ * 有効にできるエンジンと、必要なキーの変数名。ここに無い名前は未知として起動時に落とす。
  */
-const REQUIRED_KEY: Partial<Record<SttProviderId, string | null>> = {
+const REQUIRED_KEY: Record<SttProviderId, string | null> = {
   mock: null,
   deepgram: "DEEPGRAM_API_KEY",
+  soniox: "SONIOX_API_KEY",
 };
 
 function toProviderId(name: string, variable: string): SttProviderId {

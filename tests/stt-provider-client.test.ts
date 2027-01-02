@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  isSelectedEngine,
   normalizeSttEngine,
   resolveSttProvider,
   sttProviderHint,
@@ -52,6 +53,17 @@ test("復元したエンジン情報は既知の id だけを通し、表示名�
   }
   for (const model of [undefined, 3, "", "a\n## b", "a|b", "x".repeat(101)]) {
     assert.equal(normalizeSttEngine({ id: "soniox", model })?.model, null);
+  }
+});
+
+test("サーバーが別のエンジンで始めた・分からないときは、選んだものと認めない", () => {
+  const ready = (stt: unknown) => normalizeSttEngine(stt);
+  assert.equal(isSelectedEngine(ready({ id: "soniox", model: "stt-rt-v6" }), "soniox"), true);
+  // モデル名が読めなくても、送信先の会社は合っている
+  assert.equal(isSelectedEngine(ready({ id: "soniox" }), "soniox"), true);
+  // undefined は ready.stt を返さない古いサーバー。選択を無視して既定で始めている
+  for (const stt of [{ id: "deepgram", model: "nova-3" }, undefined, null, {}, { id: "x" }]) {
+    assert.equal(isSelectedEngine(ready(stt), "soniox"), false, JSON.stringify(stt));
   }
 });
 

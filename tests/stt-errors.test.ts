@@ -3,7 +3,13 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import WebSocket from "ws";
-import { SttError, toDeepgramError, toSttError } from "../src/stt/errors.js";
+import {
+  SttError,
+  toDeepgramError,
+  toSonioxError,
+  toSonioxResponseError,
+  toSttError,
+} from "../src/stt/errors.js";
 
 /** STT の失敗の分類と、外部サービスの文言を外へ出さないこと（#71）。 */
 
@@ -48,10 +54,22 @@ test("通信エラーは一時的とし、Node のエラーコードだけを残
 test("元のエラー文はどこにも残らない", () => {
   const secret = "keyterm=山田太郎";
   const err = Object.assign(new Error(`bad ${secret}`), { code: secret });
-  for (const e of [toDeepgramError(err), toSttError(err)]) {
+  for (const e of [toDeepgramError(err), toSonioxError(err), toSttError(err)]) {
     const all = JSON.stringify([e.message, e.userMessage, e.code, e.stack, e.cause]);
     assert.equal(all.includes(secret), false);
   }
+});
+
+test("Soniox のエラーは、接続時も接続後も同じコードで分類する", async () => {
+  for (const code of [400, 401, 402, 403]) {
+    assert.equal(toSonioxResponseError(code).permanent, true, String(code));
+    assert.match(toSonioxResponseError(code).userMessage, /^Soniox .*確認してください。$/);
+  }
+  for (const code of [408, 413, 429, 500, 503, "401", "toString", null, 1.5]) {
+    assert.equal(toSonioxResponseError(code).permanent, false, String(code));
+  }
+  const e = toSonioxError(await handshakeError(401));
+  assert.deepEqual([e.permanent, e.code], [true, "http_401"]);
 });
 
 test("分類済みのエラーはそのまま通す", () => {

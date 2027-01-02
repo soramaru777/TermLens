@@ -32,6 +32,15 @@ test("有効にしていないエンジンのキーは要求しない", () => {
   assert.deepEqual(parseSttProviders({ STT_PROVIDER: "deepgram", ...DG }).enabled, ["deepgram"]);
 });
 
+test("両方を有効にすると、書いた順に選べる", () => {
+  const env = { ...DG, SONIOX_API_KEY: "dummy", STT_PROVIDERS: "deepgram,soniox" };
+  assert.deepEqual(parseSttProviders({ ...env, STT_PROVIDER: "deepgram" }), {
+    defaultId: "deepgram",
+    enabled: ["deepgram", "soniox"],
+  });
+  assert.equal(parseSttProviders({ ...env, STT_PROVIDER: "soniox" }).defaultId, "soniox");
+});
+
 test("壊れた設定は、原因の変数名を示して落とす", () => {
   const cases: Array<[Record<string, string>, RegExp]> = [
     [{ STT_PROVIDER: "whisper" }, /^STT_PROVIDER must be one of .*whisper/],
@@ -42,8 +51,8 @@ test("壊れた設定は、原因の変数名を示して落とす", () => {
     // 一覧だけ書いて既定を書き忘れた場合（既定は mock）
     [{ STT_PROVIDERS: "deepgram", ...DG }, /STT_PROVIDER \(mock\) must be included in STT_PROVIDERS/],
     [{ STT_PROVIDER: "mock", STT_PROVIDERS: "mock,deepgram", ...DG }, /mix mock/],
-    // アダプタが入るまで soniox は未知の名前
-    [{ STT_PROVIDER: "soniox", SONIOX_API_KEY: "dummy" }, /^STT_PROVIDER must be.*soniox/],
+    [{ STT_PROVIDER: "soniox" }, /SONIOX_API_KEY/],
+    [{ STT_PROVIDER: "deepgram", STT_PROVIDERS: "deepgram,soniox", ...DG }, /SONIOX_API_KEY/],
   ];
   for (const [env, expected] of cases) {
     assert.throws(() => parseSttProviders(env), { message: expected }, JSON.stringify(env));

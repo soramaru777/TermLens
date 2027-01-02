@@ -1245,11 +1245,34 @@ test("切断前の途中表示は、再接続と終了で消す", () => {
 });
 
 test("エンジン情報は検証して持ち、保存・復元し、次の会議へ持ち越さない", () => {
-  assert.match(messageCase("ready"), /sttEngine = normalizeSttEngine\(msg\.stt\)/);
+  assert.match(messageCase("ready"), /const engine = normalizeSttEngine\(msg\.stt\)/);
+  assert.match(messageCase("ready"), /sttEngine = engine;/);
   assert.match(fnBody("buildSessionSnapshot"), /\bsttEngine,/);
   assert.match(CODE, /sttEngine = normalizeSttEngine\(session\.sttEngine\)/);
   assert.match(fnBody("resetSessionState"), /sttEngine = null/);
   for (const fn of ["renderDiagnostics", "buildDiagnosticsMd"]) {
     assert.match(fnBody(fn), /\bsttEngine,/, `${fn} がエンジン情報を渡していない`);
   }
+});
+
+/**
+ * **選んでいない会社へ音声を送らない。** 判定が `sendAudio = true` の後だと、
+ * 終了するまでの間に音声が流れる。
+ */
+test("選んだエンジンと違えば、音声の送信を始める前に終える", () => {
+  const ready = messageCase("ready");
+  const guard =
+    /if \(!isSelectedEngine\(engine, activeSttProvider\)\) \{\s*void endByPermanentError\([^;]*\);\s*break;\s*\}/.exec(
+      ready,
+    );
+  assert.ok(guard, "照合していない、または照合後に抜けていない");
+  assert.ok(guard.index < ready.indexOf("sendAudio = true"), "送信を始めた後に照合している");
+  assert.ok(guard.index < ready.indexOf("everReady = true"));
+  assert.equal(CODE.split("sendAudio = true").length - 1, 1, "照合を通らずに送信を始める経路がある");
+});
+
+test("停止した後に届いた ready で、音声の送信を再開しない", () => {
+  const ready = messageCase("ready");
+  const at = ready.search(/if \(stopping \|\| finished\) break;/);
+  assert.ok(at >= 0 && at < ready.indexOf("isSelectedEngine("));
 });

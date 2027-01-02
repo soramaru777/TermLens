@@ -2,6 +2,7 @@ import type { WebSocket, RawData } from "ws";
 import type { SttAdapter, TranscriptEvent } from "./stt/types.js";
 import { MockSttAdapter } from "./stt/mock.js";
 import { DeepgramSttAdapter } from "./stt/deepgram.js";
+import { SonioxSttAdapter } from "./stt/soniox.js";
 import { ExtractionScheduler } from "./extract/scheduler.js";
 import { UtteranceBuilder } from "./stt/utterance.js";
 import { SplitIntegrity } from "./stt/integrity.js";
@@ -19,15 +20,16 @@ function toStringArray(value: unknown): string[] {
   return value.filter((v): v is string => typeof v === "string");
 }
 
-function createSttAdapter({ id }: SttProviderInfo): SttAdapter {
+function createSttAdapter({ id, model }: SttProviderInfo): SttAdapter {
   switch (id) {
     case "mock":
       return new MockSttAdapter();
     case "deepgram":
       return new DeepgramSttAdapter();
-    case "soniox":
-      // `parseSttProviders()` が起動時に弾くので、ここへは来ない
-      throw new Error("soniox adapter is not available");
+    case "soniox": {
+      const { sonioxApiKey: apiKey } = config;
+      return new SonioxSttAdapter({ apiKey, model });
+    }
   }
 }
 

@@ -13,7 +13,7 @@
 
 ## 主な機能
 
-- **リアルタイム文字起こし** — Deepgram(Nova-3)のストリーミング音声認識。interim(未確定)→ final(確定)の2段階表示
+- **リアルタイム文字起こし** — Deepgram(Nova-3)または Soniox(v6)のストリーミング音声認識。会議の開始前に選べます(既定は Deepgram のみ)。interim(未確定)→ final(確定)の2段階表示
 - **話者分離** — 話者が変わると段落を分け、色付きの話者チップ(話者A/B/…)を表示
 - **用語カード(二段構え)**
   - 速報: 会話から専門用語を検出し、LLMの知識によるドラフト解説を即表示
@@ -36,6 +36,7 @@
                                          │
 サーバー (src/)                          ▼
   session.ts ── STTアダプタ (stt/) ─── Deepgram streaming API (nova-3, ja, diarize, keyterm)
+                                          または Soniox real-time API (stt-rt-v6)
        │             └ mock.ts (キー不要のダミー会議再生モード)
        └ 抽出スケジューラ (extract/)
              ├ extractor.ts … Claude 構造化出力で用語抽出 (速報)
@@ -51,7 +52,7 @@
 | 層 | 技術 |
 |---|---|
 | サーバー | Node.js 22 / TypeScript / Fastify / ws |
-| STT | Deepgram Nova-3 (streaming, 日本語, diarization, keyterm) — アダプタ切替式 |
+| STT | Deepgram Nova-3 / Soniox stt-rt-v6 (streaming, 日本語, 話者分離, 用語集) — アダプタ切替式 |
 | LLM | OpenAI GPT-5.6 Luna (既定: `gpt-5.6-luna`) — 構造化出力 + web search tool |
 | フロント | フレームワークなしの素のHTML/JS/CSS (ビルド不要) |
 | デプロイ | Docker + Fly.io (`fly.toml` 同梱) |
@@ -70,14 +71,31 @@ npm run dev            # http://localhost:8080
 | 変数 | 必須 | 説明 |
 |---|---|---|
 | `OPENAI_API_KEY` | ✅ | 用語抽出・web検索要約に使用 |
-| `DEEPGRAM_API_KEY` | `deepgram`時 | ストリーミング音声認識に使用 |
-| `STT_PROVIDER` | — | `deepgram` / `mock`(既定)。mockはキー・マイク不要のダミー会議再生 |
+| `DEEPGRAM_API_KEY` | `deepgram`を有効にしたとき | ストリーミング音声認識に使用 |
+| `SONIOX_API_KEY` | `soniox`を有効にしたとき | 同上。サーバー側だけで使い、ブラウザには渡さない |
+| `STT_PROVIDER` | — | 既定のエンジン。`deepgram` / `soniox` / `mock`(既定)。mockはキー・マイク不要のダミー会議再生 |
 | `STT_PROVIDERS` | — | 会議の開始前に選べるエンジン(カンマ区切り)。`STT_PROVIDER` を必ず含める。未設定なら `STT_PROVIDER` の1つだけ。`mock` と実エンジンは混在できない |
 | `LLM_MODEL` | — | 既定 `gpt-5.6-luna`(安価・高速)。`gpt-5.6-terra` / `gpt-5.6-sol` に切替可 |
 | `DEEPGRAM_MODEL` | — | 既定 `nova-3`(keyterm方式)。`nova-2`(keywords方式)に切替可 |
+| `SONIOX_MODEL` | — | 既定 `stt-rt-v6` |
 | `MAX_WEB_SEARCHES` | — | 1カードの検証で許す web 検索の回数。既定 5、`0` で上限なし(計測用) |
 | `AUTH_TOKEN` | 公開時 | 共有アクセストークン。未設定なら認証なし(ローカル開発用) |
 | `PORT` | — | 既定 8080 |
+
+#### Soniox を選べるようにする
+
+```sh
+STT_PROVIDER=deepgram              # 選択前の既定
+STT_PROVIDERS=deepgram,soniox      # 会議の開始前に選べるエンジン
+DEEPGRAM_API_KEY=...
+SONIOX_API_KEY=...
+```
+
+キーを置いただけでは選択肢に出ません。`STT_PROVIDERS` に書いたエンジンのキーが無い場合は、
+起動時に変数名を示して止まります。会議の音声と用語集は、選んだ1社にだけ送ります。
+エラーが起きても別のエンジンには切り替えません。
+
+> Soniox は実際の API では未検証です。日本語会議での精度も Deepgram とまだ比較していません。
 
 ### テスト
 
@@ -155,7 +173,7 @@ fly deploy --remote-only            # リモートビルドのためローカル
 
 MIT License([LICENSE](LICENSE))。フォークして自由に使ってください。
 
-ただし**ライセンスが許諾するのはこのリポジトリのコードのみ**です。Deepgram と OpenAI は
+ただし**ライセンスが許諾するのはこのリポジトリのコードのみ**です。Deepgram・Soniox・OpenAI は
 外部サービスであり、利用には各自でアカウントとAPIキーを取得し、それぞれの利用規約に同意する
 必要があります。
 
