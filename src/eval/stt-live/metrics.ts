@@ -29,8 +29,6 @@ export interface Arrival {
 const FRAME_SEC = 0.01;
 /** 終わりの時刻のずれをこの長さまで許して「発話の終わりまで含む」とみなす（暫定） */
 const END_TOLERANCE_SEC = 0.2;
-/** 前の発話の結果が境目をわずかに越えただけで「表示された」と数えないための重なり（暫定） */
-const MIN_OVERLAP_SEC = 0.1;
 
 interface Span {
   start: number;
@@ -71,10 +69,14 @@ function speakerSpans(finals: Arrival[]): { span: Span; speaker: number | undefi
 }
 
 const overlap = (a: Span, b: Span) => Math.min(a.end, b.end) - Math.max(a.start, b.start);
-const totalOverlap = (spans: Span[], ref: Span) =>
-  spans.reduce((sum, s) => sum + Math.max(0, overlap(s, ref)), 0);
-/** 「その発話の結果」とみなすのに必要な重なり。短い発話では半分 */
-const neededOverlap = (ref: Span) => Math.min(MIN_OVERLAP_SEC, (ref.end - ref.start) / 2) - EPSILON;
+/**
+ * その発話の語か。**中央が入っているかで見る。** 重なりの長さで見ると、語を細かく分けて返す
+ * エンジンが不利になり、少しでも重なればよいとすると、隣の発話のはみ出しまで拾う。
+ */
+const belongsTo = (unit: Span, ref: Span) => {
+  const middle = (unit.start + unit.end) / 2;
+  return middle >= ref.start - EPSILON && middle < ref.end - EPSILON;
+};
 const refSpan = (s: RefSegment): Span => ({ start: s.startSec, end: s.endSec });
 const finalsOf = (arrivals: Arrival[]) => arrivals.filter((a) => a.event.isFinal);
 
@@ -219,12 +221,13 @@ export function scoreSpeakers(segments: RefSegment[], arrivals: Arrival[]) {
   const backchannels = emptyVerdicts();
   for (const s of short) {
     const totals = new Map<number | undefined, number>();
-    for (const h of hyps) {
-      const d = overlap(h.span, refSpan(s));
-      if (d > 0) totals.set(h.speaker, (totals.get(h.speaker) ?? 0) + d);
+    for (const { event } of finals) {
+      for (const unit of unitsOf(event).filter((u) => belongsTo(u, refSpan(s)))) {
+        const sec = overlap(unit, refSpan(s));
+        totals.set(event.speaker, (totals.get(event.speaker) ?? 0) + sec);
+      }
     }
-    const needed = neededOverlap(refSpan(s));
-    const top = [...totals].filter(([, sec]) => sec >= needed).sort((a, b) => b[1] - a[1]).at(0);
+    const top = [...totals].sort((a, b) => b[1] - a[1]).at(0);
     let verdict: Verdict = "wrong";
     if (top === undefined) verdict = "missed";
     else if (top[0] === undefined) verdict = "unknown";
@@ -304,13 +307,12 @@ export function measureLatency(segments: RefSegment[], arrivals: Arrival[]): Seg
     if (segments.some((o) => o !== s && overlap(refSpan(o), ref) > EPSILON)) {
       return { firstDisplay: "overlapped", finalized: "overlapped" };
     }
-    const needed = neededOverlap(ref);
     const tolerance = Math.min(END_TOLERANCE_SEC, (ref.end - ref.start) / 2) + EPSILON;
-    const shown = timed.find((a) => totalOverlap(a.spans, ref) >= needed);
+    const shown = timed.find((a) => a.spans.some((u) => belongsTo(u, ref)));
     const confirmed = timed.find(
       (a) =>
         a.event.isFinal &&
-        totalOverlap(a.spans, ref) >= needed &&
+        a.spans.some((u) => belongsTo(u, ref)) &&
         a.spans.some((h) => h.end >= ref.end - tolerance),
     );
     return { firstDisplay: since(shown, ref.start), finalized: since(confirmed, ref.end) };

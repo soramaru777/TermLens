@@ -190,7 +190,8 @@ test("再生: 結果が1件も無い・開始の応答が無い・停止が完�
   assert.equal((await replay(hung, pcm, 0, [], 20)).failure, "start_timeout");
   assert.equal(hung.stopped, 1, "接続を閉じていない");
   const cut = Object.assign(new StubAdapter(), { endedCleanly: false });
-  assert.equal((await replay(cut, pcm, 0, [])).failure, "incomplete_stop");
+  const incomplete = await replay(cut, pcm, 0, []);
+  assert.deepEqual([incomplete.failure, incomplete.endedCleanly], [null, false]);
 });
 
 interface Run {
@@ -210,7 +211,7 @@ function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Run> {
 }
 
 /** 両社の応答をまねる。正解どおりの2発話を、1件は途中、1件は停止時に返す */
-async function fakeServer(t: TestContext, failSoniox = false, onEnd?: (engine: string) => void) {
+async function fakeServer(t: TestContext, failSoniox = false, onEnd?: (engine: string) => void, notice = true) {
   const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   await new Promise((r) => wss.once("listening", r));
   const connections: string[] = [];
@@ -244,7 +245,7 @@ async function fakeServer(t: TestContext, failSoniox = false, onEnd?: (engine: s
       if (text === "" || text.includes("CloseStream")) {
         say("はい。", 1, 0.5, 0.75);
         onEnd?.(engine);
-        ws.send(JSON.stringify(engine === "soniox" ? { tokens: [], finished: true } : { type: "Metadata" }));
+        if (notice) ws.send(JSON.stringify(engine === "soniox" ? { tokens: [], finished: true } : { type: "Metadata" }));
         ws.close();
       }
     });
@@ -357,6 +358,17 @@ test("2社目が失敗しても1社目の結果を残し、失敗した側は採
   const text = files.find((f) => f.endsWith("deepgram.txt"));
   assert.equal(readFileSync(path.join(out, text!), "utf8"), "予定です。\nはい。\n");
   assert.doesNotMatch(r.output, SECRET);
+});
+
+test("停止の完了を確認できなければ、採点は残して未完了と示し、次へ進まない", async (t) => {
+  const { file, out } = workspace(t);
+  const server = await fakeServer(t, false, undefined, false);
+  const r = await run(["--manifest", file, "--out", out, "--local-url", server.url]);
+  assert.equal(r.code, 1, r.output);
+  assert.equal(server.connections.length, 1);
+  const report = JSON.parse(readFileSync(path.join(out, readdirSync(out)[0]), "utf8"));
+  const { status, scores } = report.engines.deepgram;
+  assert.deepEqual([status, scores.transcript.cer, report.pairedLatency], ["incomplete", 0, null]);
 });
 
 test("保存できなくなっても、課金済みの集計を画面に出す", async (t) => {

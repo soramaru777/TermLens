@@ -23,6 +23,8 @@ export interface ReplayResult {
   maxSendLagMs: number;
   /** 途中で失敗した理由。`SttError` のコードだけで、外部サービスの文言は含まない */
   failure: string | null;
+  /** 停止の完了を確認できたか。false なら末尾が欠けているかもしれない */
+  endedCleanly: boolean;
 }
 
 async function withTimeout(started: Promise<void>, ms: number): Promise<void> {
@@ -99,8 +101,7 @@ export async function replay(
   }
   stopping = true;
   await stt.stop();
-  // 欠けた結果を採点すると、障害が「認識の誤り」に見える。正解文は必ずあるので 0 件は異常
-  if (failure === null && stt.endedCleanly === false) failure = "incomplete_stop";
+  // 正解文は必ずあるので、0 件は異常
   if (failure === null && !arrivals.some((a) => a.event.isFinal)) failure = "no_results";
-  return { arrivals, sttInfo, maxSendLagMs: Math.round(maxSendLagMs), failure };
+  return { arrivals, sttInfo, maxSendLagMs: Math.round(maxSendLagMs), failure, endedCleanly: stt.endedCleanly !== false };
 }

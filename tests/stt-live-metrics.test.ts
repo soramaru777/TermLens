@@ -166,6 +166,25 @@ test("直前の発話の結果がわずかに触れただけで、相槌を確�
   assert.equal(scoreSpeakers(segments, touching).backchannels.missed, 1);
 });
 
+test("短い語や、細かく分かれた final でも、発話の中にあれば数える", () => {
+  const final = (...spans: [number, number][]): Arrival => ({
+    event: { text: "はい", isFinal: true, speaker: 0, spans: spans.map(([start, end]) => ({ start, end })) },
+    atSec: 3.2,
+    afterStop: false,
+  });
+  const b = [back("b", 2.5, 2.9)];
+  // 長い語1つでも、短い語1つでも、短い語2つでも同じ結果になる
+  for (const f of [final([2.55, 2.85]), final([2.74, 2.8]), final([2.6, 2.64], [2.7, 2.74])]) {
+    assert.equal(scoreSpeakers(b, [f]).backchannels.correct, 1);
+    const [r] = measureLatency(b, [f]);
+    assert.ok(Math.abs(Number(r.firstDisplay) - 700) < 1 && Math.abs(Number(r.finalized) - 300) < 1);
+  }
+  // 発話の末尾だけが別の final に分かれても、確定を測れる
+  const tail = { ...final([2.92, 3]), atSec: 3.5 };
+  const [r] = measureLatency([ref("a", 0, 3)], [final([0, 2.7]), tail]);
+  assert.equal(r.finalized, 500);
+});
+
 test("話者: 隣の話者に含められた話者不明の語を数える", () => {
   const word = (start: number, speaker?: number) => ({ word: "あ", start, end: start + 1, confidence: 1, speaker });
   const event = { text: "ああ", isFinal: true, speaker: 0, words: [word(0, 0), word(1)] };

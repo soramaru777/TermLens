@@ -239,19 +239,20 @@ async function main(args: string[]): Promise<number> {
   for (const { engine, cost } of plan) {
     const { create, model, endpoint, finalization } = setups[engine];
     console.log(`接続: ${engine}（${endpoint}）`);
-    const { arrivals, sttInfo, maxSendLagMs, failure } = await replay(
+    const { arrivals, sttInfo, maxSendLagMs, failure, endedCleanly } = await replay(
       create(),
       input.pcm,
       tailSec,
       input.keywords,
     );
-    failed = failure !== null;
+    // 未完了でも課金はされているので、採点は残す。ただし比較には使わない
+    failed = failure !== null || !endedCleanly;
     // 採点より先に残す。採点で問題が起きても、課金した結果を失わない
     if (options.saveTranscripts) {
       trySave(`${baseName}-${engine}.txt`, `${hypothesisText(arrivals)}\n`);
     }
     engines[engine] = {
-      status: failed ? "failed" : "completed",
+      status: failure !== null ? "failed" : endedCleanly ? "completed" : "incomplete",
       failure,
       model,
       reportedModel: sttInfo,
@@ -261,7 +262,7 @@ async function main(args: string[]): Promise<number> {
       // 実額は管理画面で確認し、あとから書き足す
       cost: { estimate: cost, actualUsd: null },
       // 途中で切れた結果を採点すると、切断が「認識の誤り」に見える
-      scores: failed ? null : scoreAll(input.segments, input.targetTerms, arrivals),
+      scores: failure !== null ? null : scoreAll(input.segments, input.targetTerms, arrivals),
     };
     if (!failed) latencies[engine] = measureLatency(input.segments, arrivals);
     if (latencies.deepgram && latencies.soniox) {
